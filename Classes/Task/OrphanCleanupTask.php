@@ -15,7 +15,6 @@ use Netresearch\NrVault\Domain\Repository\SecretRepositoryInterface;
 use Netresearch\NrVault\Service\OrphanReferenceCheckerInterface;
 use Netresearch\NrVault\Service\VaultServiceInterface;
 use Psr\Log\LoggerInterface;
-use Psr\Log\NullLogger;
 use Throwable;
 use TYPO3\CMS\Core\Database\ConnectionPool;
 use TYPO3\CMS\Core\Log\LogManager;
@@ -235,11 +234,10 @@ final class OrphanCleanupTask extends AbstractTask
 
     private function getLogger(): LoggerInterface
     {
-        if (!$this->logManager instanceof LogManager) {
-            return new NullLogger();
-        }
-
-        return $this->logManager
+        // The scheduler builds the task without constructor arguments; the
+        // LogManager singleton is then the logger, so neither the task's nor
+        // the checker's warnings are swallowed.
+        return ($this->logManager ?? GeneralUtility::makeInstance(LogManager::class))
             ->getLogger(self::class);
     }
 }

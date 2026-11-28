@@ -1129,6 +1129,34 @@ final class OrphanCleanupTaskTest extends TestCase
         self::assertTrue($task->execute());
     }
 
+    /**
+     * The scheduler builds the task without constructor arguments. Its
+     * warnings, the checker's included, then go to the LogManager singleton,
+     * not into a NullLogger.
+     */
+    #[Test]
+    public function aTaskBuiltWithoutALogManagerWarnsThroughTheSingleton(): void
+    {
+        $this->mockPage([
+            $this->createSecret(
+                'crafted__reference__2',
+                time() - 86400 * 30,
+                ['source' => 'tca_field', 'table' => 'no_such_table', 'field' => 'x', 'uid' => 2],
+            ),
+        ]);
+        $this->mockUnknownTable();
+
+        $this->logger
+            ->expects($this->once())
+            ->method('warning')
+            ->with(self::stringContains('unknown table'), self::anything());
+
+        $task = $this->createTask();
+        $task->setTaskParameters(['nr_vault_retention_days' => 0]);
+
+        self::assertTrue($task->execute());
+    }
+
     private function createTask(?LogManager $logManager = null): OrphanCleanupTask
     {
         return new OrphanCleanupTask(

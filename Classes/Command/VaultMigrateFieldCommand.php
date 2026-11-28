@@ -191,7 +191,7 @@ final class VaultMigrateFieldCommand extends Command
         $progressBar = $io->createProgressBar($totalRecords);
         $progressBar->start();
 
-        ['migrated' => $migrated, 'failed' => $failed, 'errors' => $errors] = $this->migrateRecords(
+        ['migrated' => $migrated, 'failed' => $failed, 'notCleared' => $notCleared, 'errors' => $errors] = $this->migrateRecords(
             $records,
             $batchSize,
             $table,
@@ -210,12 +210,13 @@ final class VaultMigrateFieldCommand extends Command
             ['Total records' => $totalRecords],
             ['Successfully migrated' => $migrated],
             ['Failed' => $failed],
+            ['Stored, source not cleared' => $notCleared],
         );
 
         $this->reportErrors($io, $errors);
 
-        if ($failed > 0) {
-            $io->warning(sprintf('Migration completed with %d errors', $failed));
+        if ($failed > 0 || $notCleared > 0) {
+            $io->warning(sprintf('Migration completed with %d errors', $failed + $notCleared));
 
             return Command::FAILURE;
         }
@@ -242,7 +243,7 @@ final class VaultMigrateFieldCommand extends Command
      * @param array<int, array<string, mixed>> $records
      * @param int<1, max>                      $batchSize
      *
-     * @return array{migrated: int, failed: int, errors: list<string>}
+     * @return array{migrated: int, failed: int, notCleared: int, errors: list<string>}
      */
     private function migrateRecords(
         #[SensitiveParameter]
@@ -254,17 +255,22 @@ final class VaultMigrateFieldCommand extends Command
         bool $clearSource,
         ProgressBar $progressBar,
     ): array {
-        $migrated = 0;
-        $failed   = 0;
-        $errors   = [];
+        $migrated   = 0;
+        $failed     = 0;
+        $notCleared = 0;
+        $errors     = [];
 
         foreach (array_chunk($records, $batchSize) as $batch) {
             foreach ($batch as $record) {
-                $error = $this->migrateRecord($record, $table, $field, $uidField, $clearSource);
-                if ($error === null) {
+                ['stored' => $stored, 'error' => $error] = $this->migrateRecord($record, $table, $field, $uidField, $clearSource);
+                if ($stored) {
                     ++$migrated;
                 } else {
                     ++$failed;
+                }
+
+                if ($error !== null) {
+                    $notCleared += $stored ? 1 : 0;
                     $errors[] = $error;
                 }
 
@@ -272,13 +278,17 @@ final class VaultMigrateFieldCommand extends Command
             }
         }
 
-        return ['migrated' => $migrated, 'failed' => $failed, 'errors' => $errors];
+        return ['migrated' => $migrated, 'failed' => $failed, 'notCleared' => $notCleared, 'errors' => $errors];
     }
 
     /**
-     * Migrate one record. Returns null on success, else the error line.
+     * Migrate one record. `stored` says whether the vault holds the value
+     * now; `error` is the line to report, also for a stored value whose
+     * source field could not be cleared.
      *
      * @param array<string, mixed> $record
+     *
+     * @return array{stored: bool, error: ?string}
      */
     private function migrateRecord(
         #[SensitiveParameter]
@@ -287,7 +297,7 @@ final class VaultMigrateFieldCommand extends Command
         string $field,
         string $uidField,
         bool $clearSource,
-    ): ?string {
+    ): array {
         $uid   = $record[$uidField];
         $value = $record[$field];
 
@@ -297,33 +307,42 @@ final class VaultMigrateFieldCommand extends Command
         $uidInt   = (int) $uid;
         $valueStr = (string) $value;
 
+        $identifier = IdentifierValidator::generateUuid();
+
         try {
-            $identifier = IdentifierValidator::generateUuid();
+            // The record link names the `uid` column, which orphan cleanup
+            // looks the record up by; a value from another --uid-field column
+            // would point it at the wrong record, so such a secret gets no
+            // link. A failed live-uid lookup fails this row, not the run.
+            $metadata = $uidField === 'uid'
+                ? $this->recordLink($table, $field, $uidInt)
+                : ['migrated_at' => time()];
 
-            // Store in vault. The record link names the `uid` column, which
-            // orphan cleanup looks the record up by; a value from another
-            // --uid-field column would point it at the wrong record, so such a
-            // secret gets no link.
-            $this->vaultService->store($identifier, $valueStr, [
-                'metadata' => $uidField === 'uid'
-                    ? $this->recordLink($table, $field, $uidInt)
-                    : ['migrated_at' => time()],
-            ]);
-
-            // Optionally clear source field
-            if ($clearSource) {
-                $this->clearSourceField($table, $field, $uidField, $uidInt);
-            }
-
-            // Clear value from memory
+            $this->vaultService->store($identifier, $valueStr, ['metadata' => $metadata]);
+        } catch (VaultException|DbalException $e) {
+            return ['stored' => false, 'error' => sprintf('UID %d: %s', $uid, $e->getMessage())];
+        } finally {
             if (is_string($value)) {
                 sodium_memzero($value);
             }
+        }
+
+        return ['stored' => true, 'error' => $clearSource ? $this->clearSourceAfterStore($table, $field, $uidField, $uidInt, $identifier) : null];
+    }
+
+    /**
+     * Clear the source field of a value the vault now holds. A failure is
+     * reported with the identifier: the secret exists, and a re-run would
+     * store the still uncleared value a second time.
+     */
+    private function clearSourceAfterStore(string $table, string $field, string $uidField, int $uid, string $identifier): ?string
+    {
+        try {
+            $this->clearSourceField($table, $field, $uidField, $uid);
 
             return null;
-        } catch (VaultException|DbalException $e) {
-            // A failed live-uid lookup fails this row, not the run.
-            return sprintf('UID %d: %s', $uid, $e->getMessage());
+        } catch (DbalException $e) {
+            return sprintf('UID %d: secret %s stored, source not cleared: %s', $uid, $identifier, $e->getMessage());
         }
     }
 

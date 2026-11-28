@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace Netresearch\NrVault\Tests\Functional\Task;
 
+use Netresearch\NrVault\Hook\DataHandlerHook;
 use Netresearch\NrVault\Hook\RecordLinkFactory;
 use Netresearch\NrVault\Service\OrphanReferenceChecker;
 use Netresearch\NrVault\Service\VaultServiceInterface;
@@ -35,6 +36,7 @@ use function json_decode;
 #[CoversClass(RecordLinkFactory::class)]
 #[CoversClass(OrphanReferenceChecker::class)]
 #[CoversClass(OrphanCleanupTask::class)]
+#[CoversClass(DataHandlerHook::class)]
 final class WorkspacePublishOrphanCleanupTest extends AbstractVaultFunctionalTestCase
 {
     private const TABLE = 'tx_nrvaulttest_versioned';

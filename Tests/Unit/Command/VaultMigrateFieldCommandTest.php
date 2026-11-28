@@ -26,6 +26,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\MockObject\MockObject;
+use stdClass;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Tester\CommandTester;
 use Throwable;
@@ -576,6 +577,46 @@ final class VaultMigrateFieldCommandTest extends TestCase
     }
 
     /**
+     * A source field that cannot be cleared after the store is no failed
+     * migration: the vault holds the value. The report names the identifier,
+     * so the operator clears the field instead of re-running, which would
+     * store the value a second time.
+     */
+    #[Test]
+    public function aSourceThatCannotBeClearedIsReportedAsStoredWithItsIdentifier(): void
+    {
+        $vaultService = $this->useStrictVaultServiceMock();
+        $this->mockTableAndFieldExist('api_key');
+        $this->mockQueryReturnsRecords(
+            [['uid' => 1, 'api_key' => 'first']],
+            new DbalInvalidArgumentException('clear failed', 1795100302),
+        );
+
+        $stored             = new stdClass();
+        $stored->identifier = null;
+        $vaultService->expects(self::once())->method('store')->willReturnCallback(
+            static function (string $identifier) use ($stored): void {
+                $stored->identifier = $identifier;
+            },
+        );
+
+        $this->commandTester->setInputs(['yes']);
+        $exitCode = $this->commandTester->execute([
+            'table'          => 'tx_myext_settings',
+            'field'          => 'api_key',
+            '--clear-source' => true,
+        ]);
+
+        self::assertIsString($stored->identifier);
+        $display = preg_replace('/\s+/', ' ', $this->commandTester->getDisplay());
+        self::assertIsString($display);
+        self::assertStringContainsString('UID 1: secret ' . $stored->identifier . ' stored, source not cleared: clear failed', $display);
+        self::assertMatchesRegularExpression('/Successfully migrated\s+1\b/', $display);
+        self::assertMatchesRegularExpression('/Failed\s+0\b/', $display);
+        self::assertSame(1, $exitCode, 'An uncleared source still needs the operator');
+    }
+
+    /**
      * The record link's live-uid lookup is a query. When it fails for one
      * row, that row fails and the other rows are still migrated.
      */
@@ -673,12 +714,6 @@ final class VaultMigrateFieldCommandTest extends TestCase
     }
 
     /**
-     * Rebuilds the command tester using the current $vaultService / $connectionPool
-     * doubles. Tests that need to upgrade $vaultService to a mock with expects()
-     * call {@see useStrictVaultServiceMock()} first, which swaps the double and
-     * rebuilds the tester.
-     */
-    /**
      * @param array<string, mixed> $extra
      *
      * @return array<string, mixed>
@@ -702,6 +737,12 @@ final class VaultMigrateFieldCommandTest extends TestCase
         return $this->linkAsGiven($source, $table, $field, $uid, $extra);
     }
 
+    /**
+     * Rebuilds the command tester using the current $vaultService / $connectionPool
+     * doubles. Tests that need to upgrade $vaultService to a mock with expects()
+     * call {@see useStrictVaultServiceMock()} first, which swaps the double and
+     * rebuilds the tester.
+     */
     private function rebuildCommandTester(): void
     {
         $command = new VaultMigrateFieldCommand(
@@ -744,7 +785,7 @@ final class VaultMigrateFieldCommandTest extends TestCase
     /**
      * @param array<int, array<string, mixed>> $records
      */
-    private function mockQueryReturnsRecords(array $records): void
+    private function mockQueryReturnsRecords(array $records, ?Throwable $clearFailure = null): void
     {
         $result = $this->createStub(Result::class);
         $result->method('fetchAllAssociative')->willReturn($records);
@@ -763,6 +804,11 @@ final class VaultMigrateFieldCommandTest extends TestCase
         $queryBuilder->method('expr')->willReturn($expressionBuilder);
         $queryBuilder->method('createNamedParameter')->willReturn(':dcValue1');
         $queryBuilder->method('executeQuery')->willReturn($result);
+        if ($clearFailure instanceof Throwable) {
+            $queryBuilder->method('update')->willReturnSelf();
+            $queryBuilder->method('set')->willReturnSelf();
+            $queryBuilder->method('executeStatement')->willThrowException($clearFailure);
+        }
 
         $this->connectionPool
             ->method('getQueryBuilderForTable')

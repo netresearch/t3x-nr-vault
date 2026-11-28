@@ -13,6 +13,7 @@ use Netresearch\NrVault\Command\VaultCleanupOrphansCommand;
 use Netresearch\NrVault\Domain\Dto\SecretRecordLink;
 use Netresearch\NrVault\Hook\DataHandlerHook;
 use Netresearch\NrVault\Hook\FlexFormVaultHook;
+use Netresearch\NrVault\Hook\RecordLinkFactory;
 use Netresearch\NrVault\Service\OrphanReferenceChecker;
 use Netresearch\NrVault\Service\OrphanReferenceCheckerInterface;
 use Netresearch\NrVault\Service\VaultServiceInterface;
@@ -44,6 +45,7 @@ use function json_encode;
 #[CoversClass(OrphanReferenceChecker::class)]
 #[CoversClass(DataHandlerHook::class)]
 #[CoversClass(FlexFormVaultHook::class)]
+#[CoversClass(RecordLinkFactory::class)]
 final class SecretRecordLinkCleanupTest extends AbstractVaultFunctionalTestCase
 {
     private const TABLE = 'tx_nrvaulttest_record';

@@ -1130,7 +1130,10 @@ Options
    Migrate even if field already contains vault identifiers.
 
 --clear-source
-   Clear the source field after migration (set to empty string).
+   Clear the source field after migration (set to empty string). A field that
+   cannot be cleared is reported as "secret <identifier> stored, source not
+   cleared" and the command exits with 1: clear that field by hand instead of
+   running the migration again, which would store the value a second time.
 
 --uid-field=NAME
    Name of the UID field (default: uid). Only with ``uid`` does a migrated
