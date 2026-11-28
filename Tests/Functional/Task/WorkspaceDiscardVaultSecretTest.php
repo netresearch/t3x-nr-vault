@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace Netresearch\NrVault\Tests\Functional\Task;
 
+use Netresearch\NrVault\Audit\AuditLogServiceInterface;
 use Netresearch\NrVault\Hook\DataHandlerHook;
 use Netresearch\NrVault\Service\VaultServiceInterface;
 use Netresearch\NrVault\Tests\Functional\AbstractVaultFunctionalTestCase;
@@ -56,6 +57,23 @@ final class WorkspaceDiscardVaultSecretTest extends AbstractVaultFunctionalTestC
 
         $this->importCSVDataSet(__DIR__ . '/../Hook/Fixtures/pages.csv');
         $this->importCSVDataSet(__DIR__ . '/Fixtures/sys_workspace.csv');
+    }
+
+    /**
+     * Every scenario writes audit entries (store, retrieve, delete); the HMAC
+     * chain must still verify afterwards (Tests/AGENTS.md). The parent cleanup
+     * runs even when it does not.
+     */
+    protected function tearDown(): void
+    {
+        try {
+            self::assertTrue(
+                $this->get(AuditLogServiceInterface::class)->verifyHashChain()->isValid(),
+                'The audit chain must verify after the scenario',
+            );
+        } finally {
+            parent::tearDown();
+        }
     }
 
     #[Test]
