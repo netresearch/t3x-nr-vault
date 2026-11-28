@@ -617,6 +617,36 @@ final class VaultMigrateFieldCommandTest extends TestCase
     }
 
     /**
+     * Every uncleared row is listed with its identifier, also beyond the ten
+     * errors the summary shows: the operator clears each field by hand.
+     */
+    #[Test]
+    public function everyUnclearedSourceIsListed(): void
+    {
+        $vaultService = $this->useStrictVaultServiceMock();
+        $this->mockTableAndFieldExist('api_key');
+        $records = [];
+        for ($uid = 1; $uid <= 12; ++$uid) {
+            $records[] = ['uid' => $uid, 'api_key' => 'value-' . $uid];
+        }
+
+        $this->mockQueryReturnsRecords($records, new DbalInvalidArgumentException('clear failed', 1795100303));
+        $vaultService->expects(self::exactly(12))->method('store');
+
+        $this->commandTester->setInputs(['yes']);
+        $this->commandTester->execute([
+            'table'          => 'tx_myext_settings',
+            'field'          => 'api_key',
+            '--clear-source' => true,
+        ]);
+
+        $display = $this->commandTester->getDisplay();
+        self::assertSame(12, substr_count($display, 'stored, source not cleared'));
+        self::assertStringContainsString('UID 12: secret ', $display);
+        self::assertStringNotContainsString('more errors', $display);
+    }
+
+    /**
      * The record link's live-uid lookup is a query. When it fails for one
      * row, that row fails and the other rows are still migrated.
      */

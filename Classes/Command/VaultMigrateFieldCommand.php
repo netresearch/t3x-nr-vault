@@ -191,7 +191,7 @@ final class VaultMigrateFieldCommand extends Command
         $progressBar = $io->createProgressBar($totalRecords);
         $progressBar->start();
 
-        ['migrated' => $migrated, 'failed' => $failed, 'notCleared' => $notCleared, 'errors' => $errors] = $this->migrateRecords(
+        ['migrated' => $migrated, 'failed' => $failed, 'errors' => $errors, 'uncleared' => $uncleared] = $this->migrateRecords(
             $records,
             $batchSize,
             $table,
@@ -203,6 +203,7 @@ final class VaultMigrateFieldCommand extends Command
 
         $progressBar->finish();
         $io->newLine(2);
+        $notCleared = count($uncleared);
 
         // Summary
         $io->section('Migration Summary');
@@ -214,6 +215,7 @@ final class VaultMigrateFieldCommand extends Command
         );
 
         $this->reportErrors($io, $errors);
+        $this->reportUncleared($io, $uncleared);
 
         if ($failed > 0 || $notCleared > 0) {
             $io->warning(sprintf('Migration completed with %d errors', $failed + $notCleared));
@@ -243,7 +245,7 @@ final class VaultMigrateFieldCommand extends Command
      * @param array<int, array<string, mixed>> $records
      * @param int<1, max>                      $batchSize
      *
-     * @return array{migrated: int, failed: int, notCleared: int, errors: list<string>}
+     * @return array{migrated: int, failed: int, errors: list<string>, uncleared: list<string>}
      */
     private function migrateRecords(
         #[SensitiveParameter]
@@ -255,10 +257,10 @@ final class VaultMigrateFieldCommand extends Command
         bool $clearSource,
         ProgressBar $progressBar,
     ): array {
-        $migrated   = 0;
-        $failed     = 0;
-        $notCleared = 0;
-        $errors     = [];
+        $migrated  = 0;
+        $failed    = 0;
+        $errors    = [];
+        $uncleared = [];
 
         foreach (array_chunk($records, $batchSize) as $batch) {
             foreach ($batch as $record) {
@@ -269,8 +271,9 @@ final class VaultMigrateFieldCommand extends Command
                     ++$failed;
                 }
 
-                if ($error !== null) {
-                    $notCleared += $stored ? 1 : 0;
+                if ($error !== null && $stored) {
+                    $uncleared[] = $error;
+                } elseif ($error !== null) {
                     $errors[] = $error;
                 }
 
@@ -278,7 +281,7 @@ final class VaultMigrateFieldCommand extends Command
             }
         }
 
-        return ['migrated' => $migrated, 'failed' => $failed, 'notCleared' => $notCleared, 'errors' => $errors];
+        return ['migrated' => $migrated, 'failed' => $failed, 'errors' => $errors, 'uncleared' => $uncleared];
     }
 
     /**
@@ -362,6 +365,24 @@ final class VaultMigrateFieldCommand extends Command
 
         if (count($errors) > 10) {
             $io->text(sprintf('... and %d more errors', count($errors) - 10));
+        }
+    }
+
+    /**
+     * Every stored value whose source field could not be cleared, without a
+     * limit: the operator needs each identifier to clear the field by hand.
+     *
+     * @param list<string> $uncleared
+     */
+    private function reportUncleared(SymfonyStyle $io, array $uncleared): void
+    {
+        if ($uncleared === []) {
+            return;
+        }
+
+        $io->section('Stored, source not cleared');
+        foreach ($uncleared as $line) {
+            $io->text('<comment>!</comment> ' . $line);
         }
     }
 

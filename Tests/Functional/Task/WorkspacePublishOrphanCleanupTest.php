@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace Netresearch\NrVault\Tests\Functional\Task;
 
+use Netresearch\NrVault\Audit\AuditLogServiceInterface;
 use Netresearch\NrVault\Hook\DataHandlerHook;
 use Netresearch\NrVault\Hook\RecordLinkFactory;
 use Netresearch\NrVault\Service\OrphanReferenceChecker;
@@ -65,6 +66,20 @@ final class WorkspacePublishOrphanCleanupTest extends AbstractVaultFunctionalTes
 
         $this->importCSVDataSet(__DIR__ . '/../Hook/Fixtures/pages.csv');
         $this->importCSVDataSet(__DIR__ . '/Fixtures/sys_workspace.csv');
+    }
+
+    /**
+     * Every scenario writes audit entries (store, retrieve, delete); the HMAC
+     * chain must still verify afterwards (Tests/AGENTS.md).
+     */
+    protected function tearDown(): void
+    {
+        self::assertTrue(
+            $this->get(AuditLogServiceInterface::class)->verifyHashChain()->isValid(),
+            'The audit chain must verify after the scenario',
+        );
+
+        parent::tearDown();
     }
 
     #[Test]

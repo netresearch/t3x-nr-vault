@@ -195,6 +195,50 @@ final class MigrationControllerTest extends AbstractVaultFunctionalTestCase
     }
 
     /**
+     * A pattern without {uid} gives every row the same identifier. With more
+     * than one row to migrate, the module refuses before it stores anything:
+     * each store would overwrite the previous row's secret, and the record
+     * link would name only the last row.
+     */
+    #[Test]
+    public function migrateColumnRefusesAPatternWithoutUidForSeveralRows(): void
+    {
+        $this->createMigrationFixtureTable();
+        $connection = $this->get(ConnectionPool::class)->getConnectionForTable(self::FIXTURE_TABLE);
+        $connection->insert(self::FIXTURE_TABLE, [self::FIXTURE_COLUMN => 'first-plaintext']);
+        $connection->insert(self::FIXTURE_TABLE, [self::FIXTURE_COLUMN => 'second-plaintext']);
+
+        $result = $this->invokeMigrateColumn(self::FIXTURE_TABLE, self::FIXTURE_COLUMN, 'shared_api_key');
+
+        self::assertNotNull($result->error, 'The pattern must be refused');
+        self::assertStringContainsString('{uid}', $result->error);
+        self::assertFalse($this->get(VaultServiceInterface::class)->exists('shared_api_key'), 'Nothing may be stored');
+        self::assertSame(
+            ['first-plaintext', 'second-plaintext'],
+            $connection->select([self::FIXTURE_COLUMN], self::FIXTURE_TABLE, [], [], ['uid' => 'ASC'])->fetchFirstColumn(),
+            'The columns stay unchanged',
+        );
+    }
+
+    /**
+     * A single row may still get a fixed identifier.
+     */
+    #[Test]
+    public function migrateColumnAcceptsAPatternWithoutUidForOneRow(): void
+    {
+        $this->createMigrationFixtureTable();
+        $connection = $this->get(ConnectionPool::class)->getConnectionForTable(self::FIXTURE_TABLE);
+        $connection->insert(self::FIXTURE_TABLE, [self::FIXTURE_COLUMN => 'only-plaintext']);
+
+        $result = $this->invokeMigrateColumn(self::FIXTURE_TABLE, self::FIXTURE_COLUMN, 'single_api_key');
+
+        self::assertSame(1, $result->migrated, 'Expected the one row to be migrated: ' . ($result->error ?? ''));
+        $vaultService = $this->get(VaultServiceInterface::class);
+        self::assertSame('only-plaintext', $vaultService->retrieve('single_api_key'));
+        $vaultService->delete('single_api_key', 'test cleanup');
+    }
+
+    /**
      * Invoke the private `MigrationController::migrateColumn()` via reflection.
      * The full backend-module render path (`handleRequest`/`configureAction`)
      * needs a module routing attribute on the request that functional tests do
