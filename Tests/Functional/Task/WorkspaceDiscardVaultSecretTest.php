@@ -30,6 +30,10 @@ final class WorkspaceDiscardVaultSecretTest extends AbstractVaultFunctionalTestC
 
     private const WORKSPACE = 1;
 
+    private const LIVE_TITLE = 'Live record';
+
+    private const WORKSPACE_TITLE = 'Workspace record';
+
     /** @var list<string> */
     protected array $testExtensionsToLoad = [
         'netresearch/nr-vault',
@@ -83,7 +87,7 @@ final class WorkspaceDiscardVaultSecretTest extends AbstractVaultFunctionalTestC
         $vaultService  = $this->get(VaultServiceInterface::class);
         $plaintext     = 'live-' . bin2hex(random_bytes(8));
 
-        $created     = $actionService->createNewRecord(self::TABLE, 1, ['title' => 'Live record', 'api_key' => $plaintext]);
+        $created     = $actionService->createNewRecord(self::TABLE, 1, ['title' => self::LIVE_TITLE, 'api_key' => $plaintext]);
         $createdUids = $created[self::TABLE] ?? null;
         self::assertIsArray($createdUids);
         $liveUid = $createdUids[0] ?? null;
@@ -91,7 +95,7 @@ final class WorkspaceDiscardVaultSecretTest extends AbstractVaultFunctionalTestC
         $identifier = $this->fieldOf($liveUid);
 
         $GLOBALS['BE_USER']->setWorkspace(self::WORKSPACE);
-        $actionService->modifyRecord(self::TABLE, $liveUid, ['title' => 'Workspace record']);
+        $actionService->modifyRecord(self::TABLE, $liveUid, ['title' => self::WORKSPACE_TITLE]);
         $versionUid = $this->versionUidOf($liveUid);
         self::assertSame($identifier, $this->fieldOf($versionUid), 'The version shares the live identifier');
 
@@ -135,7 +139,7 @@ final class WorkspaceDiscardVaultSecretTest extends AbstractVaultFunctionalTestC
         $actionService = new ActionService();
         $vaultService  = $this->get(VaultServiceInterface::class);
 
-        $created     = $actionService->createNewRecord(self::TABLE, 1, ['title' => 'Live record', 'api_key' => 'shared-' . bin2hex(random_bytes(8))]);
+        $created     = $actionService->createNewRecord(self::TABLE, 1, ['title' => self::LIVE_TITLE, 'api_key' => 'shared-' . bin2hex(random_bytes(8))]);
         $createdUids = $created[self::TABLE] ?? null;
         self::assertIsArray($createdUids);
         $liveUid = $createdUids[0] ?? null;
@@ -143,7 +147,7 @@ final class WorkspaceDiscardVaultSecretTest extends AbstractVaultFunctionalTestC
         $identifier = $this->fieldOf($liveUid);
 
         $GLOBALS['BE_USER']->setWorkspace(self::WORKSPACE);
-        $actionService->modifyRecord(self::TABLE, $liveUid, ['title' => 'Workspace record']);
+        $actionService->modifyRecord(self::TABLE, $liveUid, ['title' => self::WORKSPACE_TITLE]);
         $versionUid = $this->versionUidOf($liveUid);
         self::assertSame($identifier, $this->fieldOf($versionUid), 'The version shares the live identifier');
 
@@ -162,14 +166,14 @@ final class WorkspaceDiscardVaultSecretTest extends AbstractVaultFunctionalTestC
      */
     private function createVersion(ActionService $actionService): array
     {
-        $created     = $actionService->createNewRecord(self::TABLE, 1, ['title' => 'Live record']);
+        $created     = $actionService->createNewRecord(self::TABLE, 1, ['title' => self::LIVE_TITLE]);
         $createdUids = $created[self::TABLE] ?? null;
         self::assertIsArray($createdUids);
         $liveUid = $createdUids[0] ?? null;
         self::assertIsInt($liveUid);
 
         $GLOBALS['BE_USER']->setWorkspace(self::WORKSPACE);
-        $actionService->modifyRecord(self::TABLE, $liveUid, ['title' => 'Workspace record']);
+        $actionService->modifyRecord(self::TABLE, $liveUid, ['title' => self::WORKSPACE_TITLE]);
 
         return [$liveUid, $this->versionUidOf($liveUid)];
     }
