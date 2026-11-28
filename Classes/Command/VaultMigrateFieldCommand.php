@@ -260,43 +260,12 @@ final class VaultMigrateFieldCommand extends Command
 
         foreach (array_chunk($records, $batchSize) as $batch) {
             foreach ($batch as $record) {
-                $uid   = $record[$uidField];
-                $value = $record[$field];
-
-                assert(is_int($uid) || is_string($uid));
-                assert(is_string($value) || is_int($value) || $value === null);
-
-                $uidInt   = (int) $uid;
-                $valueStr = (string) $value;
-
-                try {
-                    $identifier = IdentifierValidator::generateUuid();
-
-                    // Store in vault. The record link names the `uid` column,
-                    // which orphan cleanup looks the record up by; a value from
-                    // another --uid-field column would point it at the wrong
-                    // record, so such a secret gets no link.
-                    $this->vaultService->store($identifier, $valueStr, [
-                        'metadata' => $uidField === 'uid'
-                            ? $this->recordLink($table, $field, $uidInt)
-                            : ['migrated_at' => time()],
-                    ]);
-
-                    // Optionally clear source field
-                    if ($clearSource) {
-                        $this->clearSourceField($table, $field, $uidField, $uidInt);
-                    }
-
+                $error = $this->migrateRecord($record, $table, $field, $uidField, $clearSource);
+                if ($error === null) {
                     ++$migrated;
-
-                    // Clear value from memory
-                    if (is_string($value)) {
-                        sodium_memzero($value);
-                    }
-                } catch (VaultException|DbalException $e) {
-                    // A failed live-uid lookup fails this row, not the run.
+                } else {
                     ++$failed;
-                    $errors[] = sprintf('UID %d: %s', $uid, $e->getMessage());
+                    $errors[] = $error;
                 }
 
                 $progressBar->advance();
@@ -304,6 +273,58 @@ final class VaultMigrateFieldCommand extends Command
         }
 
         return ['migrated' => $migrated, 'failed' => $failed, 'errors' => $errors];
+    }
+
+    /**
+     * Migrate one record. Returns null on success, else the error line.
+     *
+     * @param array<string, mixed> $record
+     */
+    private function migrateRecord(
+        #[SensitiveParameter]
+        array $record,
+        string $table,
+        string $field,
+        string $uidField,
+        bool $clearSource,
+    ): ?string {
+        $uid   = $record[$uidField];
+        $value = $record[$field];
+
+        assert(is_int($uid) || is_string($uid));
+        assert(is_string($value) || is_int($value) || $value === null);
+
+        $uidInt   = (int) $uid;
+        $valueStr = (string) $value;
+
+        try {
+            $identifier = IdentifierValidator::generateUuid();
+
+            // Store in vault. The record link names the `uid` column, which
+            // orphan cleanup looks the record up by; a value from another
+            // --uid-field column would point it at the wrong record, so such a
+            // secret gets no link.
+            $this->vaultService->store($identifier, $valueStr, [
+                'metadata' => $uidField === 'uid'
+                    ? $this->recordLink($table, $field, $uidInt)
+                    : ['migrated_at' => time()],
+            ]);
+
+            // Optionally clear source field
+            if ($clearSource) {
+                $this->clearSourceField($table, $field, $uidField, $uidInt);
+            }
+
+            // Clear value from memory
+            if (is_string($value)) {
+                sodium_memzero($value);
+            }
+
+            return null;
+        } catch (VaultException|DbalException $e) {
+            // A failed live-uid lookup fails this row, not the run.
+            return sprintf('UID %d: %s', $uid, $e->getMessage());
+        }
     }
 
     /**

@@ -33,6 +33,7 @@ final class PlaintextParametersAreSensitiveTest extends TestCase
     public static function plaintextParameterProvider(): iterable
     {
         yield 'command migrateRecords' => [VaultMigrateFieldCommand::class, 'migrateRecords', 'records'];
+        yield 'command migrateRecord' => [VaultMigrateFieldCommand::class, 'migrateRecord', 'record'];
         yield 'command showDryRunResults' => [VaultMigrateFieldCommand::class, 'showDryRunResults', 'records'];
         yield 'command truncateValue' => [VaultMigrateFieldCommand::class, 'truncateValue', 'value'];
         yield 'looksLikeVaultIdentifier' => [IdentifierValidator::class, 'looksLikeVaultIdentifier', 'value'];

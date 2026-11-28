@@ -56,7 +56,7 @@ final class OrphanCleanupTask extends AbstractTask
      */
     public function __construct(
         // @phpstan-ignore property.onlyWritten (kept for tasks serialized by an earlier version)
-        private readonly ?ConnectionPool $connectionPool = null,
+        private readonly ?ConnectionPool $connectionPool = null, // NOSONAR php:S1068 — kept for tasks serialized by an earlier version
         private readonly ?VaultServiceInterface $vaultService = null,
         private readonly ?LogManager $logManager = null,
         private readonly ?SecretRepositoryInterface $secretRepository = null,
