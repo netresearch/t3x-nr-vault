@@ -38,6 +38,8 @@ final class MigrationControllerTest extends AbstractVaultFunctionalTestCase
 
     private const SECOND_COLUMN = 'second_secret';
 
+    private const CLEANUP_REASON = 'test cleanup';
+
     protected ?string $backendUserFixture = __DIR__ . '/../Hook/Fixtures/be_users.csv';
 
     /**
@@ -176,7 +178,7 @@ final class MigrationControllerTest extends AbstractVaultFunctionalTestCase
             json_decode($metadataJson, true),
         );
 
-        $vaultService->delete($expectedIdentifier, 'test cleanup');
+        $vaultService->delete($expectedIdentifier, self::CLEANUP_REASON);
     }
 
     /**
@@ -254,7 +256,7 @@ final class MigrationControllerTest extends AbstractVaultFunctionalTestCase
         self::assertSame(1, $result->migrated, 'Expected the one row to be migrated: ' . ($result->error ?? ''));
         $vaultService = $this->get(VaultServiceInterface::class);
         self::assertSame('only-plaintext', $vaultService->retrieve('single_api_key'));
-        $vaultService->delete('single_api_key', 'test cleanup');
+        $vaultService->delete('single_api_key', self::CLEANUP_REASON);
     }
 
     /**
@@ -297,7 +299,7 @@ final class MigrationControllerTest extends AbstractVaultFunctionalTestCase
             'The first secret keeps its record link',
         );
 
-        $vaultService->delete('collide_' . $uid, 'test cleanup');
+        $vaultService->delete('collide_' . $uid, self::CLEANUP_REASON);
     }
 
     /**

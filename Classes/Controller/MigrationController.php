@@ -65,6 +65,12 @@ final readonly class MigrationController
 {
     private const MODULE_NAME = 'admin_vault_migration';
 
+    private const ROW_MIGRATED = 'migrated';
+
+    private const ROW_FAILED = 'failed';
+
+    private const ROW_IDENTIFIER_TAKEN = 'identifier_taken';
+
     /**
      * Allowed actions for this controller.
      *
@@ -548,36 +554,15 @@ final readonly class MigrationController
                 // Generate identifier from pattern
                 $identifier = str_replace('{uid}', (string) $uid, $identifierPattern);
 
-                try {
-                    // store() on an identifier that exists rotates that
-                    // secret: its value and record link would be replaced by
-                    // this row's. Leave the row and the secret alone.
-                    if ($this->identifierIsTaken($identifier)) {
-                        ++$failed;
-                        $collisions[] = sprintf('%s (uid %d)', $identifier, $uid);
-                        continue;
-                    }
-
-                    // Store in vault
-                    $this->vaultService->store($identifier, $value, [
-                        // A workspace version is linked through its live uid.
-                        'metadata' => $this->recordLinkFactory->forField(SecretRecordLink::SOURCE_MIGRATION, $table, $column, $uid),
-                    ]);
-
-                    // Update database with vault identifier
-                    $updateBuilder = $this->connectionPool->getQueryBuilderForTable($table);
-                    $updateBuilder
-                        ->update($table)
-                        ->set($column, $identifier)
-                        ->where($updateBuilder->expr()->eq('uid', $uid))
-                        ->executeStatement();
-
+                $outcome = $this->migrateRow($table, $column, $uid, $value, $identifier);
+                if ($outcome === self::ROW_MIGRATED) {
                     ++$migrated;
-
-                    // Clear original if requested (update already done above with identifier)
-                    // The column now contains the vault identifier, not the original value
-                } catch (Exception) {
+                } else {
                     ++$failed;
+                }
+
+                if ($outcome === self::ROW_IDENTIFIER_TAKEN) {
+                    $collisions[] = sprintf('%s (uid %d)', $identifier, $uid);
                 }
             }
         } catch (DbalException $e) {
@@ -592,6 +577,41 @@ final readonly class MigrationController
             skipped: $skipped,
             error: $collisions === [] ? null : 'Identifier already in use, row left unchanged: ' . implode(', ', $collisions),
         );
+    }
+
+    /**
+     * Store one row's value under its identifier and write the identifier
+     * into the column.
+     *
+     * @return self::ROW_* the outcome
+     */
+    private function migrateRow(string $table, string $column, int $uid, string $value, string $identifier): string
+    {
+        try {
+            // store() on an identifier that exists rotates that secret: its
+            // value and record link would be replaced by this row's. Leave
+            // the row and the secret alone.
+            if ($this->identifierIsTaken($identifier)) {
+                return self::ROW_IDENTIFIER_TAKEN;
+            }
+
+            $this->vaultService->store($identifier, $value, [
+                // A workspace version is linked through its live uid.
+                'metadata' => $this->recordLinkFactory->forField(SecretRecordLink::SOURCE_MIGRATION, $table, $column, $uid),
+            ]);
+
+            // The column now holds the vault identifier, not the original value.
+            $updateBuilder = $this->connectionPool->getQueryBuilderForTable($table);
+            $updateBuilder
+                ->update($table)
+                ->set($column, $identifier)
+                ->where($updateBuilder->expr()->eq('uid', $uid))
+                ->executeStatement();
+
+            return self::ROW_MIGRATED;
+        } catch (Exception) {
+            return self::ROW_FAILED;
+        }
     }
 
     /**
