@@ -748,7 +748,7 @@ final class DataHandlerHook
             }
         } catch (Throwable $e) {
             // A lookup that fails proves nothing: the secret is kept.
-            $this->logDiscardFailure($dataHandler, $e, $table, $versionUid, $fieldName, $identifier, 'discard_lookup', 'kept, its holders could not be checked');
+            $this->logDiscardFailure($dataHandler, $e, $table, $versionUid, $fieldName, $identifier, lookupFailed: true);
 
             return;
         }
@@ -758,7 +758,7 @@ final class DataHandlerHook
         } catch (SecretNotFoundException) {
             return;
         } catch (Throwable $e) {
-            $this->logDiscardFailure($dataHandler, $e, $table, $versionUid, $fieldName, $identifier, 'discard', 'could not be deleted');
+            $this->logDiscardFailure($dataHandler, $e, $table, $versionUid, $fieldName, $identifier, lookupFailed: false);
         }
     }
 
@@ -769,16 +769,16 @@ final class DataHandlerHook
         int $versionUid,
         string $fieldName,
         string $identifier,
-        string $operation,
-        string $outcome,
+        bool $lookupFailed,
     ): void {
         $userMessage = $this->failureReporter->report($e, [
             'table'      => $table,
             'field'      => $fieldName,
             'uid'        => $versionUid,
             'identifier' => $identifier,
-            'operation'  => $operation,
+            'operation'  => $lookupFailed ? 'discard_lookup' : 'discard',
         ]);
+        $outcome = $lookupFailed ? 'kept, its holders could not be checked' : 'could not be deleted';
 
         /** @phpstan-ignore method.internal */
         $dataHandler->log(
