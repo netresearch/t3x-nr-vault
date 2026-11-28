@@ -496,27 +496,9 @@ final readonly class MigrationController
         $collisions = [];
 
         // Validate table and column names against database schema to prevent SQL injection
-        try {
-            $schemaManager = $this->connectionPool
-                ->getConnectionByName(ConnectionPool::DEFAULT_CONNECTION_NAME)
-                ->createSchemaManager();
-            $tableNames = array_map(
-                static fn (Table $t): string => $t->getName(), /** @phpstan-ignore method.internalClass, method.deprecated (getObjectName() needs doctrine/dbal 4.3; TYPO3 13.4.0 allows 4.2) */
-                $schemaManager->listTables(),
-            );
-            if (!in_array($table, $tableNames, true)) {
-                return MigrationResult::error($table, $column, 'Invalid table name');
-            }
-
-            $columns = array_map(
-                static fn (Column $col): string => $col->getName(), /** @phpstan-ignore method.internalClass, method.deprecated (getObjectName() needs doctrine/dbal 4.3; TYPO3 13.4.0 allows 4.2) */
-                $schemaManager->listTableColumns($table),
-            );
-            if (!in_array($column, $columns, true)) {
-                return MigrationResult::error($table, $column, 'Invalid column name');
-            }
-        } catch (DbalException $e) {
-            return MigrationResult::error($table, $column, 'Schema validation failed');
+        $schemaError = $this->schemaError($table, $column);
+        if ($schemaError !== null) {
+            return MigrationResult::error($table, $column, $schemaError);
         }
 
         try {
@@ -577,6 +559,35 @@ final readonly class MigrationController
             skipped: $skipped,
             error: $collisions === [] ? null : 'Identifier already in use, row left unchanged: ' . implode(', ', $collisions),
         );
+    }
+
+    /**
+     * Why the table or column cannot be migrated, or null when both exist in
+     * the database schema.
+     */
+    private function schemaError(string $table, string $column): ?string
+    {
+        try {
+            $schemaManager = $this->connectionPool
+                ->getConnectionByName(ConnectionPool::DEFAULT_CONNECTION_NAME)
+                ->createSchemaManager();
+            $tableNames = array_map(
+                static fn (Table $t): string => $t->getName(), /** @phpstan-ignore method.internalClass, method.deprecated (getObjectName() needs doctrine/dbal 4.3; TYPO3 13.4.0 allows 4.2) */
+                $schemaManager->listTables(),
+            );
+            if (!in_array($table, $tableNames, true)) {
+                return 'Invalid table name';
+            }
+
+            $columns = array_map(
+                static fn (Column $col): string => $col->getName(), /** @phpstan-ignore method.internalClass, method.deprecated (getObjectName() needs doctrine/dbal 4.3; TYPO3 13.4.0 allows 4.2) */
+                $schemaManager->listTableColumns($table),
+            );
+
+            return in_array($column, $columns, true) ? null : 'Invalid column name';
+        } catch (DbalException) {
+            return 'Schema validation failed';
+        }
     }
 
     /**
