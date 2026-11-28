@@ -543,6 +543,49 @@ service merges the entries into the map it reads inside the store's own
 mutation, so with the local storage adapter a metadata write committed by
 another vault call is kept. The two options cannot be combined.
 
+.. _api-example-record-link:
+
+Linking a secret to its record
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Orphan cleanup (the :guilabel:`Vault Orphan Cleanup` scheduler task and
+:ref:`vault:cleanup-orphans <command-cleanup-orphans>`) only considers secrets
+that carry a record link in their ``metadata``. Build the link with
+:php:`\Netresearch\NrVault\Hook\RecordLinkFactoryInterface` (inject it) and
+pass it as the ``metadata`` option. The factory links the live record: given
+the uid of a workspace version, it links the version's live uid, so publishing
+does not orphan the secret. Keys such as ``table``, ``field`` or ``uid`` passed
+at the top level of ``$options`` are not metadata; the service ignores them.
+
+.. code-block:: php
+   :caption: Store a secret with a record link
+
+   use Netresearch\NrVault\Domain\Dto\SecretRecordLink;
+   use Netresearch\NrVault\Hook\RecordLinkFactoryInterface;
+
+   public function __construct(
+       private readonly VaultServiceInterface $vault,
+       private readonly RecordLinkFactoryInterface $recordLinkFactory,
+   ) {}
+
+   // ...
+
+   $this->vault->store($identifier, $value, [
+       'metadata' => $this->recordLinkFactory->forField(
+           SecretRecordLink::SOURCE_TCA_FIELD,
+           'tx_myext_settings',
+           'api_key',
+           $recordUid,
+       ),
+   ]);
+
+:php:`SecretRecordLink::forField()` builds the same link from the uid as given;
+use it only with a uid that is already the live one.
+
+The vault field hooks (TCA and FlexForm fields, record copies) and both
+migration paths write this link themselves. Inside a workspace the hooks link
+the live record, never the uid of a workspace version.
+
 .. _api-example-retrieving:
 
 Retrieving a secret

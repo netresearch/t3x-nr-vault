@@ -12,6 +12,7 @@ namespace Netresearch\NrVault\Tests\Unit\Hook;
 use Doctrine\DBAL\Result;
 use Error;
 use Netresearch\NrVault\Hook\FlexFormVaultHook;
+use Netresearch\NrVault\Hook\RecordLinkFactory;
 use Netresearch\NrVault\Hook\VaultFailureReporter;
 use Netresearch\NrVault\Service\VaultServiceInterface;
 use Netresearch\NrVault\Tests\Unit\TestCase;
@@ -231,6 +232,7 @@ final class FlexFormCopyLinkFailureTest extends TestCase
                 $pool,
                 new VaultFieldResolver($vault, $this->tcaSchemaFactory, $logger),
             ),
+            new RecordLinkFactory($pool, $this->tcaSchemaFactory),
         );
         $caught = null;
 

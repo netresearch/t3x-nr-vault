@@ -17,6 +17,8 @@ use Netresearch\NrVault\Hook\DataHandlerHook;
 use Netresearch\NrVault\Hook\FlexFormVaultHook;
 use Netresearch\NrVault\Hook\PendingSecretExtractor;
 use Netresearch\NrVault\Hook\PendingSecretPersister;
+use Netresearch\NrVault\Hook\RecordLinkFactory;
+use Netresearch\NrVault\Hook\RecordLinkFactoryInterface;
 use Netresearch\NrVault\Hook\VaultFailureReporter;
 use Netresearch\NrVault\Service\VaultFieldPermissionService;
 use Netresearch\NrVault\Service\VaultServiceInterface;
@@ -43,6 +45,7 @@ use TYPO3\CMS\Core\Messaging\FlashMessageQueue;
 use TYPO3\CMS\Core\Messaging\FlashMessageService;
 use TYPO3\CMS\Core\Schema\TcaSchemaFactory;
 
+use function array_keys;
 use function array_slice;
 use function count;
 use function sprintf;
@@ -91,41 +94,13 @@ final class DataHandlerHookTest extends TestCase
         $this->flashMessageService = $this->createMock(FlashMessageService::class);
         $this->dataHandler         = $this->createMock(DataHandler::class);
 
-        // The hook's collaborators are pure extracted logic: wire them for real
-        // so the vault-service, flash-message and rollback expectations exercise
-        // the actual decision pipeline rather than mock theatre.
-        $vaultFieldResolver = new VaultFieldResolver(
-            $this->vaultService,
-            $this->tcaSchemaFactory,
-            $this->createMock(LoggerInterface::class),
-        );
-        $pendingSecretExtractor = new PendingSecretExtractor();
-        $pendingSecretPersister = new PendingSecretPersister(
-            $this->vaultService,
-            $this->flashMessageService,
-        );
-
+        // The hook's collaborators are pure extracted logic: hookWith() wires
+        // them for real so the vault-service, flash-message and rollback
+        // expectations exercise the actual decision pipeline rather than mock
+        // theatre.
         $this->failureLogger = $this->createMock(LoggerInterface::class);
 
-        $this->subject = new DataHandlerHook(
-            $this->connectionPool,
-            $this->vaultService,
-            $vaultFieldResolver,
-            new TranslationSharedSecretResolver($this->connectionPool, $vaultFieldResolver),
-            $pendingSecretExtractor,
-            $pendingSecretPersister,
-            new VaultFailureReporter($this->failureLogger),
-            new VaultFieldPermissionService(),
-            new FlexFormVaultHook(
-                $this->connectionPool,
-                $this->tcaSchemaFactory,
-                $this->vaultService,
-                $this->createMock(FlexFormTools::class),
-                $this->flashMessageService,
-                new VaultFailureReporter($this->failureLogger),
-                new TranslationSharedSecretResolver($this->connectionPool, $vaultFieldResolver),
-            ),
-        );
+        $this->subject = $this->hookWith(new RecordLinkFactory($this->connectionPool, $this->tcaSchemaFactory));
     }
 
     #[Test]
@@ -272,10 +247,16 @@ final class DataHandlerHookTest extends TestCase
             ->with(
                 self::matchesRegularExpression(self::UUID_PATTERN),
                 'new-secret',
-                self::callback(static fn (array $options): bool => $options['table'] === 'tx_test'
-                    && $options['field'] === 'api_key'
-                    && $options['uid'] === 42
-                    && $options['source'] === 'tca_field'),
+                // The record link goes under `metadata`, the only key the
+                // service stores (#565).
+                [
+                    'metadata' => [
+                        'source' => 'tca_field',
+                        'table'  => 'tx_test',
+                        'field'  => 'api_key',
+                        'uid'    => 42,
+                    ],
+                ],
             );
 
         $this->subject->processDatamap_afterDatabaseOperations(
@@ -285,6 +266,64 @@ final class DataHandlerHookTest extends TestCase
             $fieldArray,
             $this->dataHandler,
         );
+    }
+
+    /**
+     * Only a new secret needs a record link. A rotate or clear must not run
+     * the live-uid lookup, a query that could fail the save (#565).
+     */
+    #[Test]
+    public function aRotateBuildsNoRecordLink(): void
+    {
+        $this->mockTcaSchemaForTable('tx_test', [
+            'api_key' => ['type' => 'input', 'renderType' => 'vaultSecret'],
+        ]);
+        $recordLinkFactory = $this->createMock(RecordLinkFactoryInterface::class);
+        $recordLinkFactory->expects(self::never())->method('forField');
+        $subject = $this->hookWith($recordLinkFactory);
+
+        $fieldArray = [
+            'api_key' => [
+                'value'             => 'updated-secret',
+                '_vault_identifier' => self::EXISTING_UUID,
+                '_vault_checksum'   => 'existing-checksum',
+            ],
+        ];
+        $subject->processDatamap_preProcessFieldArray($fieldArray, 'tx_test', 42);
+        $this->vaultService->expects(self::once())->method('rotate');
+
+        $subject->processDatamap_afterDatabaseOperations('update', 'tx_test', 42, $fieldArray, $this->dataHandler);
+    }
+
+    /**
+     * A record link that cannot be built is a vault error of that field, with
+     * the rollback and the log entry every other store failure gets; it does
+     * not escape the hook and abort the save.
+     */
+    #[Test]
+    public function aRecordLinkThatCannotBeBuiltIsAVaultErrorOfTheField(): void
+    {
+        $this->mockTcaSchemaForTable('tx_test', [
+            'api_key' => ['type' => 'input', 'renderType' => 'vaultSecret'],
+        ]);
+        $recordLinkFactory = $this->createMock(RecordLinkFactoryInterface::class);
+        $recordLinkFactory->method('forField')->willThrowException(new RuntimeException('lookup failed', 1795100001));
+        $subject = $this->hookWith($recordLinkFactory);
+
+        $fieldArray = [
+            'api_key' => [
+                'value'             => 'new-secret',
+                '_vault_identifier' => '',
+                '_vault_checksum'   => '',
+            ],
+        ];
+        $subject->processDatamap_preProcessFieldArray($fieldArray, 'tx_test', 'NEW123');
+        $this->dataHandler->substNEWwithIDs = ['NEW123' => 42];
+        $this->vaultService->expects(self::never())->method('store');
+        $this->dataHandler->expects(self::once())->method('log')
+            ->with('tx_test', 42, 1, null, 1, self::stringContains('Vault error for field "api_key"'));
+
+        $subject->processDatamap_afterDatabaseOperations('new', 'tx_test', 'NEW123', $fieldArray, $this->dataHandler);
     }
 
     #[Test]
@@ -1452,10 +1491,12 @@ final class DataHandlerHookTest extends TestCase
             ->with(
                 self::matchesRegularExpression(self::UUID_PATTERN),
                 'the-secret-value',
-                self::callback(static fn (array $options): bool => $options['table'] === 'tx_test'
-                    && $options['field'] === 'api_key'
-                    && $options['uid'] === 100
-                    && $options['source'] === 'record_copy'),
+                self::callback(static fn (array $options): bool => array_keys($options) === ['metadata']
+                    && $options['metadata']['table'] === 'tx_test'
+                    && $options['metadata']['field'] === 'api_key'
+                    && $options['metadata']['uid'] === 100
+                    && $options['metadata']['source'] === 'record_copy'
+                    && isset($options['metadata']['copied_from'])),
             );
 
         // Update the copied record
@@ -2384,5 +2425,36 @@ final class DataHandlerHookTest extends TestCase
         yield 'error/update, exception/blank' => [Error::class, RuntimeException::class, null];
         yield 'exception/update, exception/cleanup' => [RuntimeException::class, null, RuntimeException::class];
         yield 'exception/update, error/cleanup' => [RuntimeException::class, null, Error::class];
+    }
+
+    private function hookWith(RecordLinkFactoryInterface $recordLinkFactory): DataHandlerHook
+    {
+        $vaultFieldResolver = new VaultFieldResolver(
+            $this->vaultService,
+            $this->tcaSchemaFactory,
+            $this->createMock(LoggerInterface::class),
+        );
+
+        return new DataHandlerHook(
+            $this->connectionPool,
+            $this->vaultService,
+            $vaultFieldResolver,
+            new TranslationSharedSecretResolver($this->connectionPool, $vaultFieldResolver),
+            new PendingSecretExtractor(),
+            new PendingSecretPersister($this->vaultService, $this->flashMessageService),
+            new VaultFailureReporter($this->failureLogger),
+            new VaultFieldPermissionService(),
+            new FlexFormVaultHook(
+                $this->connectionPool,
+                $this->tcaSchemaFactory,
+                $this->vaultService,
+                $this->createMock(FlexFormTools::class),
+                $this->flashMessageService,
+                new VaultFailureReporter($this->failureLogger),
+                new TranslationSharedSecretResolver($this->connectionPool, $vaultFieldResolver),
+                $recordLinkFactory,
+            ),
+            $recordLinkFactory,
+        );
     }
 }

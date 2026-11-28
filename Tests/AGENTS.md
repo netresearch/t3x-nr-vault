@@ -78,7 +78,12 @@ Tests/
   (handles key generation, `$GLOBALS` wiring, tearDown zeroing, UUID v7
   helper). Pure "no-secret" functional tests may extend
   `FunctionalTestCase` directly.
-- Test class name: `<SourceClass>Test`; methods use the `#[Test]` PHPUnit attribute (`PHPUnit\Framework\Attributes\Test`) or a `test` prefix — never the legacy `@test` docblock annotation.
+- Test class name: `<SourceClass>Test`. Exception: a scenario test that drives
+  several classes end to end (a functional test from record save to orphan
+  cleanup, a reflection contract over many classes) is named after the
+  scenario, e.g. `SecretRecordLinkCleanupTest` or
+  `PlaintextParametersAreSensitiveTest`; a functional scenario test lists
+  every class it drives in `#[CoversClass]`. Methods use the `#[Test]` PHPUnit attribute (`PHPUnit\Framework\Attributes\Test`) or a `test` prefix — never the legacy `@test` docblock annotation.
 - Use `#[DataProvider]` (native PHPUnit 10 attribute) for parameterized cases.
 - **Expect exception messages with `$this->expectExceptionMessageToContain()`**
   (`ExceptionMessageExpectationTrait`), never `expectExceptionMessage()` —

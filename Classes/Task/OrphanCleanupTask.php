@@ -10,12 +10,13 @@ declare(strict_types=1);
 namespace Netresearch\NrVault\Task;
 
 use Netresearch\NrVault\Domain\Dto\OrphanReference;
+use Netresearch\NrVault\Domain\Dto\SecretRecordLink;
 use Netresearch\NrVault\Domain\Repository\SecretRepositoryInterface;
+use Netresearch\NrVault\Service\OrphanReferenceCheckerInterface;
 use Netresearch\NrVault\Service\VaultServiceInterface;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use Throwable;
-use TYPO3\CMS\Core\Database\Connection;
 use TYPO3\CMS\Core\Database\ConnectionPool;
 use TYPO3\CMS\Core\Log\LogManager;
 use TYPO3\CMS\Core\Utility\GeneralUtility;
@@ -47,11 +48,19 @@ final class OrphanCleanupTask extends AbstractTask
     /** Only check secrets for this specific table (optional). */
     protected string $tableFilter = '';
 
+    /**
+     * @param ConnectionPool|null $connectionPool Unused; kept so that a task an
+     *                                            earlier version serialized
+     *                                            unserializes without a dynamic
+     *                                            property
+     */
     public function __construct(
-        private readonly ?ConnectionPool $connectionPool = null,
+        // @phpstan-ignore property.onlyWritten (kept for tasks serialized by an earlier version)
+        private readonly ?ConnectionPool $connectionPool = null, // NOSONAR php:S1068 — kept for tasks serialized by an earlier version
         private readonly ?VaultServiceInterface $vaultService = null,
         private readonly ?LogManager $logManager = null,
         private readonly ?SecretRepositoryInterface $secretRepository = null,
+        private readonly ?OrphanReferenceCheckerInterface $orphanReferenceChecker = null,
     ) {
         parent::__construct();
     }
@@ -87,10 +96,11 @@ final class OrphanCleanupTask extends AbstractTask
 
     public function execute(): bool
     {
-        $vaultService   = $this->getVaultService();
-        $connectionPool = $this->getConnectionPool();
-        $repository     = $this->getSecretRepository();
-        $logger         = $this->getLogger();
+        $vaultService = $this->getVaultService();
+        $repository   = $this->getSecretRepository();
+        $awareLogger  = $this->getLogger();
+        $logger       = $awareLogger ?? new NullLogger();
+        $checker      = $this->getOrphanReferenceChecker();
 
         $logger->info('Starting vault orphan cleanup', [
             'retentionDays' => $this->retentionDays,
@@ -129,9 +139,9 @@ final class OrphanCleanupTask extends AbstractTask
 
                 ++$checked;
 
-                // Only delete if the source record is gone AND the secret is
-                // older than the retention period.
-                if ($this->recordExists($connectionPool, $logger, $reference->table, $reference->uid) || $secret->getCrdate() >= $retentionCutoff) {
+                // Only delete if the secret is older than the retention period
+                // AND the linked record is gone (see OrphanReferenceChecker).
+                if ($secret->getCrdate() >= $retentionCutoff || !$checker->isOrphaned($reference, $secret->getIdentifier(), $awareLogger)) {
                     continue;
                 }
 
@@ -168,22 +178,14 @@ final class OrphanCleanupTask extends AbstractTask
 
     /**
      * Resolve a deletable orphan reference from a secret's metadata, or null
-     * when the secret is not a TCA-sourced candidate, has no parseable
-     * reference, or is excluded by the configured table filter.
+     * when the secret is no cleanup candidate (see SecretRecordLink) or is
+     * excluded by the configured table filter.
      *
      * @param array<string, mixed> $metadata Secret metadata
      */
     private function resolveOrphanReference(array $metadata): ?OrphanReference
     {
-        $source = $metadata['source'] ?? '';
-
-        // Only check TCA-sourced secrets
-        if ($source !== 'tca_field' && $source !== 'migration') {
-            return null;
-        }
-
-        // Extract reference from metadata (table, field, uid are stored by DataHandlerHook)
-        $reference = $this->parseMetadataReference($metadata);
+        $reference = SecretRecordLink::referenceFrom($metadata);
         if (!$reference instanceof OrphanReference) {
             return null;
         }
@@ -217,95 +219,6 @@ final class OrphanCleanupTask extends AbstractTask
         }
     }
 
-    /**
-     * Extract orphan reference from secret metadata.
-     *
-     * TCA-sourced secrets store their origin in metadata (table, field, uid)
-     * rather than encoding it in the identifier (which is a UUID).
-     *
-     * @param array<string, mixed> $metadata Secret metadata
-     */
-    private function parseMetadataReference(array $metadata): ?OrphanReference
-    {
-        $table = $metadata['table'] ?? '';
-        $field = $metadata['field'] ?? $metadata['flexField'] ?? '';
-        $uid   = $metadata['uid'] ?? null;
-
-        if (!is_string($table) || $table === '') {
-            return null;
-        }
-
-        if (!is_numeric($uid) || (int) $uid <= 0) {
-            return null;
-        }
-
-        return new OrphanReference(
-            table: $table,
-            field: is_string($field) ? $field : '',
-            uid: (int) $uid,
-        );
-    }
-
-    /**
-     * Does the referenced source record still exist?
-     *
-     * Fails CLOSED. Only a successful lookup against an existing table that
-     * returns no row may answer false, because false is a DELETE trigger:
-     * the caller reads it as "the source is gone, retire the secret". A
-     * reference the task cannot resolve — a table that does not exist, a
-     * lookup that errors — proves nothing about the source and must answer
-     * true, leaving the secret alone.
-     *
-     * This matters because the reference is not trusted input. It comes from
-     * the secret's `metadata` column, which is editable through the
-     * FormEngine; before this hardening a crafted table name was enough to
-     * make the scheduler delete a secret on the attacker's behalf, with the
-     * task as the recorded actor. `metadata` is a privileged column in
-     * `SecretTcaHook` for the same reason — both halves are needed: the gate
-     * keeps the payload out, this keeps an unresolvable payload from being
-     * read as evidence.
-     */
-    private function recordExists(
-        ConnectionPool $connectionPool,
-        LoggerInterface $logger,
-        string $table,
-        int $uid,
-    ): bool {
-        try {
-            $connection = $connectionPool->getConnectionByName(ConnectionPool::DEFAULT_CONNECTION_NAME);
-            if (!$connection->createSchemaManager()->tablesExist([$table])) {
-                $logger->warning('Orphan reference names an unknown table; keeping the secret', [
-                    'table' => $table,
-                    'uid'   => $uid,
-                ]);
-
-                return true;
-            }
-
-            $queryBuilder = $connectionPool->getQueryBuilderForTable($table);
-            $queryBuilder->getRestrictions()->removeAll();
-
-            $count = $queryBuilder
-                ->count('*')
-                ->from($table)
-                ->where(
-                    $queryBuilder->expr()->eq('uid', $queryBuilder->createNamedParameter($uid, Connection::PARAM_INT)),
-                )
-                ->executeQuery()
-                ->fetchOne();
-
-            return $count > 0;
-        } catch (Throwable $e) {
-            $logger->warning('Orphan reference could not be resolved; keeping the secret', [
-                'table' => $table,
-                'uid'   => $uid,
-                'error' => $e->getMessage(),
-            ]);
-
-            return true;
-        }
-    }
-
     private function getVaultService(): VaultServiceInterface
     {
         return $this->vaultService ?? GeneralUtility::makeInstance(VaultServiceInterface::class);
@@ -316,18 +229,19 @@ final class OrphanCleanupTask extends AbstractTask
         return $this->secretRepository ?? GeneralUtility::makeInstance(SecretRepositoryInterface::class);
     }
 
-    private function getConnectionPool(): ConnectionPool
+    private function getOrphanReferenceChecker(): OrphanReferenceCheckerInterface
     {
-        return $this->connectionPool ?? GeneralUtility::makeInstance(ConnectionPool::class);
+        return $this->orphanReferenceChecker ?? GeneralUtility::makeInstance(OrphanReferenceCheckerInterface::class);
     }
 
-    private function getLogger(): LoggerInterface
+    /**
+     * The injected LogManager's logger, else the one the scheduler sets on
+     * the LoggerAwareInterface task (TYPO3 13.4 in __wakeup(), 14.3 through
+     * makeInstance()). Null when neither is there: the orphan check then
+     * logs through its own logger instead of a NullLogger.
+     */
+    private function getLogger(): ?LoggerInterface
     {
-        if (!$this->logManager instanceof LogManager) {
-            return new NullLogger();
-        }
-
-        return $this->logManager
-            ->getLogger(self::class);
+        return $this->logManager?->getLogger(self::class) ?? $this->logger;
     }
 }

@@ -9,9 +9,13 @@ declare(strict_types=1);
 
 namespace Netresearch\NrVault\Command;
 
+use Doctrine\DBAL\Exception as DbalException;
+use Netresearch\NrVault\Domain\Dto\SecretRecordLink;
 use Netresearch\NrVault\Exception\VaultException;
+use Netresearch\NrVault\Hook\RecordLinkFactoryInterface;
 use Netresearch\NrVault\Service\VaultServiceInterface;
 use Netresearch\NrVault\Utility\IdentifierValidator;
+use SensitiveParameter;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Helper\ProgressBar;
@@ -50,6 +54,7 @@ final class VaultMigrateFieldCommand extends Command
     public function __construct(
         private readonly VaultServiceInterface $vaultService,
         private readonly ConnectionPool $connectionPool,
+        private readonly RecordLinkFactoryInterface $recordLinkFactory,
     ) {
         parent::__construct();
     }
@@ -186,7 +191,7 @@ final class VaultMigrateFieldCommand extends Command
         $progressBar = $io->createProgressBar($totalRecords);
         $progressBar->start();
 
-        ['migrated' => $migrated, 'failed' => $failed, 'errors' => $errors] = $this->migrateRecords(
+        ['migrated' => $migrated, 'failed' => $failed, 'errors' => $errors, 'uncleared' => $uncleared] = $this->migrateRecords(
             $records,
             $batchSize,
             $table,
@@ -198,6 +203,7 @@ final class VaultMigrateFieldCommand extends Command
 
         $progressBar->finish();
         $io->newLine(2);
+        $notCleared = count($uncleared);
 
         // Summary
         $io->section('Migration Summary');
@@ -205,12 +211,14 @@ final class VaultMigrateFieldCommand extends Command
             ['Total records' => $totalRecords],
             ['Successfully migrated' => $migrated],
             ['Failed' => $failed],
+            ['Stored, source not cleared' => $notCleared],
         );
 
         $this->reportErrors($io, $errors);
+        $this->reportUncleared($io, $uncleared);
 
-        if ($failed > 0) {
-            $io->warning(sprintf('Migration completed with %d errors', $failed));
+        if ($failed > 0 || $notCleared > 0) {
+            $io->warning(sprintf('Migration completed with %d errors', $failed + $notCleared));
 
             return Command::FAILURE;
         }
@@ -237,9 +245,10 @@ final class VaultMigrateFieldCommand extends Command
      * @param array<int, array<string, mixed>> $records
      * @param int<1, max>                      $batchSize
      *
-     * @return array{migrated: int, failed: int, errors: list<string>}
+     * @return array{migrated: int, failed: int, errors: list<string>, uncleared: list<string>}
      */
     private function migrateRecords(
+        #[SensitiveParameter]
         array $records,
         int $batchSize,
         string $table,
@@ -248,54 +257,96 @@ final class VaultMigrateFieldCommand extends Command
         bool $clearSource,
         ProgressBar $progressBar,
     ): array {
-        $migrated = 0;
-        $failed   = 0;
-        $errors   = [];
+        $migrated  = 0;
+        $failed    = 0;
+        $errors    = [];
+        $uncleared = [];
 
         foreach (array_chunk($records, $batchSize) as $batch) {
             foreach ($batch as $record) {
-                $uid   = $record[$uidField];
-                $value = $record[$field];
-
-                assert(is_int($uid) || is_string($uid));
-                assert(is_string($value) || is_int($value) || $value === null);
-
-                $uidInt   = (int) $uid;
-                $valueStr = (string) $value;
-
-                try {
-                    $identifier = IdentifierValidator::generateUuid();
-
-                    // Store in vault
-                    $this->vaultService->store($identifier, $valueStr, [
-                        'table'       => $table,
-                        'field'       => $field,
-                        'uid'         => $uidInt,
-                        'source'      => 'migration',
-                        'migrated_at' => time(),
-                    ]);
-
-                    // Optionally clear source field
-                    if ($clearSource) {
-                        $this->clearSourceField($table, $field, $uidField, $uidInt);
-                    }
-
+                ['stored' => $stored, 'error' => $error] = $this->migrateRecord($record, $table, $field, $uidField, $clearSource);
+                if ($stored) {
                     ++$migrated;
-
-                    // Clear value from memory
-                    if (is_string($value)) {
-                        sodium_memzero($value);
-                    }
-                } catch (VaultException $e) {
+                } else {
                     ++$failed;
-                    $errors[] = sprintf('UID %d: %s', $uid, $e->getMessage());
+                }
+
+                if ($error !== null && $stored) {
+                    $uncleared[] = $error;
+                } elseif ($error !== null) {
+                    $errors[] = $error;
                 }
 
                 $progressBar->advance();
             }
         }
 
-        return ['migrated' => $migrated, 'failed' => $failed, 'errors' => $errors];
+        return ['migrated' => $migrated, 'failed' => $failed, 'errors' => $errors, 'uncleared' => $uncleared];
+    }
+
+    /**
+     * Migrate one record. `stored` says whether the vault holds the value
+     * now; `error` is the line to report, also for a stored value whose
+     * source field could not be cleared.
+     *
+     * @param array<string, mixed> $record
+     *
+     * @return array{stored: bool, error: ?string}
+     */
+    private function migrateRecord(
+        #[SensitiveParameter]
+        array $record,
+        string $table,
+        string $field,
+        string $uidField,
+        bool $clearSource,
+    ): array {
+        $uid   = $record[$uidField];
+        $value = $record[$field];
+
+        assert(is_int($uid) || is_string($uid));
+        assert(is_string($value) || is_int($value) || $value === null);
+
+        $uidInt   = (int) $uid;
+        $valueStr = (string) $value;
+
+        $identifier = IdentifierValidator::generateUuid();
+
+        try {
+            // The record link names the `uid` column, which orphan cleanup
+            // looks the record up by; a value from another --uid-field column
+            // would point it at the wrong record, so such a secret gets no
+            // link. A failed live-uid lookup fails this row, not the run.
+            $metadata = $uidField === 'uid'
+                ? $this->recordLink($table, $field, $uidInt)
+                : ['migrated_at' => time()];
+
+            $this->vaultService->store($identifier, $valueStr, ['metadata' => $metadata]);
+        } catch (VaultException|DbalException $e) {
+            return ['stored' => false, 'error' => sprintf('UID %d: %s', $uid, $e->getMessage())];
+        } finally {
+            if (is_string($value)) {
+                sodium_memzero($value);
+            }
+        }
+
+        return ['stored' => true, 'error' => $clearSource ? $this->clearSourceAfterStore($table, $field, $uidField, $uidInt, $identifier) : null];
+    }
+
+    /**
+     * Clear the source field of a value the vault now holds. A failure is
+     * reported with the identifier: the secret exists, and a re-run would
+     * store the still uncleared value a second time.
+     */
+    private function clearSourceAfterStore(string $table, string $field, string $uidField, int $uid, string $identifier): ?string
+    {
+        try {
+            $this->clearSourceField($table, $field, $uidField, $uid);
+
+            return null;
+        } catch (DbalException $e) {
+            return sprintf('UID %d: secret %s stored, source not cleared: %s', $uid, $identifier, $e->getMessage());
+        }
     }
 
     /**
@@ -314,6 +365,24 @@ final class VaultMigrateFieldCommand extends Command
 
         if (count($errors) > 10) {
             $io->text(sprintf('... and %d more errors', count($errors) - 10));
+        }
+    }
+
+    /**
+     * Every stored value whose source field could not be cleared, without a
+     * limit: the operator needs each identifier to clear the field by hand.
+     *
+     * @param list<string> $uncleared
+     */
+    private function reportUncleared(SymfonyStyle $io, array $uncleared): void
+    {
+        if ($uncleared === []) {
+            return;
+        }
+
+        $io->section('Stored, source not cleared');
+        foreach ($uncleared as $line) {
+            $io->text('<comment>!</comment> ' . $line);
         }
     }
 
@@ -382,6 +451,7 @@ final class VaultMigrateFieldCommand extends Command
      */
     private function showDryRunResults(
         SymfonyStyle $io,
+        #[SensitiveParameter]
         array $records,
         string $field,
         string $uidField,
@@ -408,7 +478,7 @@ final class VaultMigrateFieldCommand extends Command
         }
     }
 
-    private function truncateValue(mixed $value, int $maxLength): string
+    private function truncateValue(#[SensitiveParameter] mixed $value, int $maxLength): string
     {
         if (!is_string($value)) {
             return '(non-string)';
@@ -419,6 +489,23 @@ final class VaultMigrateFieldCommand extends Command
         }
 
         return str_repeat('*', $maxLength - 3) . '...';
+    }
+
+    /**
+     * The record link of a migrated value. A workspace version is linked
+     * through its live uid, like the vault field hooks link it.
+     *
+     * @return array<string, mixed>
+     */
+    private function recordLink(string $table, string $field, int $uid): array
+    {
+        return $this->recordLinkFactory->forField(
+            SecretRecordLink::SOURCE_MIGRATION,
+            $table,
+            $field,
+            $uid,
+            ['migrated_at' => time()],
+        );
     }
 
     private function clearSourceField(string $table, string $field, string $uidField, int $uid): void

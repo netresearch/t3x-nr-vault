@@ -612,6 +612,17 @@ Netresearch\NrVault\Domain\Dto\SecretMetadata (class)
   property readonly updatedAt: int
   property readonly version: int
 
+Netresearch\NrVault\Domain\Dto\SecretRecordLink (class)
+  const ORPHAN_CLEANUP_SOURCES = array
+  const SOURCE_FLEXFORM_FIELD = "flexform_field"
+  const SOURCE_FLEXFORM_RECORD_COPY = "flexform_record_copy"
+  const SOURCE_MIGRATION = "migration"
+  const SOURCE_RECORD_COPY = "record_copy"
+  const SOURCE_TCA_FIELD = "tca_field"
+  method static forField(string $source, string $table, string $field, int $uid, array $extra = …): array
+  method static forFlexField(string $source, string $table, string $flexField, int $uid, array $extra = …): array
+  method static referenceFrom(array $metadata): ?Netresearch\NrVault\Domain\Dto\OrphanReference
+
 Netresearch\NrVault\Domain\Dto\StaleSecret (class)
   constructor(int $uid, string $identifier, string $context, string $adapter, ?int $lastReadAt, int $automatedReads, int $manualReveals, int $ageDays, array $rules)
   method highestSeverity(): string
@@ -872,6 +883,11 @@ Netresearch\NrVault\Hook\RecordCreationOutcome (enum)
   method static classify(bool $valueSubmitted, bool $valueStored): self
   property readonly name: string
 
+Netresearch\NrVault\Hook\RecordLinkFactoryInterface (interface)
+  method forField(string $source, string $table, string $field, int $uid, array $extra = …): array
+  method forFlexField(string $source, string $table, string $flexField, int $uid, array $extra = …): array
+  method liveUid(string $table, int $uid): int
+
 Netresearch\NrVault\Http\AdditionalSecretHttpClientInterface (interface)
   method withAdditionalBodyField(string $secretIdentifier, string $bodyField): static
 
@@ -1115,6 +1131,9 @@ Netresearch\NrVault\Service\Doctor\ReadinessCheckInterface (interface, extension
 
 Netresearch\NrVault\Service\Doctor\VaultDoctorServiceInterface (interface)
   method run(?Netresearch\NrVault\Configuration\SecurityProfile $targetProfile = …, bool $activeProbes = …): Netresearch\NrVault\Service\Doctor\DoctorReport
+
+Netresearch\NrVault\Service\OrphanReferenceCheckerInterface (interface)
+  method isOrphaned(Netresearch\NrVault\Domain\Dto\OrphanReference $reference, string $identifier, ?Psr\Log\LoggerInterface $logger = …): bool
 
 Netresearch\NrVault\Service\SecretDetectionServiceInterface (interface)
   method getDetectedSecretsBySeverity(): array

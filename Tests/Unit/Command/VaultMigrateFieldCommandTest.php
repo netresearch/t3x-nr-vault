@@ -9,13 +9,16 @@ declare(strict_types=1);
 
 namespace Netresearch\NrVault\Tests\Unit\Command;
 
+use Doctrine\DBAL\Exception\InvalidArgumentException as DbalInvalidArgumentException;
 use Doctrine\DBAL\Result;
 use Doctrine\DBAL\Schema\AbstractSchemaManager;
 use Doctrine\DBAL\Schema\Column;
 use Doctrine\DBAL\Types\Type;
 use Doctrine\DBAL\Types\Types;
 use Netresearch\NrVault\Command\VaultMigrateFieldCommand;
+use Netresearch\NrVault\Domain\Dto\SecretRecordLink;
 use Netresearch\NrVault\Exception\VaultException;
+use Netresearch\NrVault\Hook\RecordLinkFactoryInterface;
 use Netresearch\NrVault\Service\VaultServiceInterface;
 use Netresearch\NrVault\Tests\Unit\TestCase;
 use Netresearch\NrVault\Utility\IdentifierValidator;
@@ -23,6 +26,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\MockObject\MockObject;
+use stdClass;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Tester\CommandTester;
 use Throwable;
@@ -31,6 +35,7 @@ use TYPO3\CMS\Core\Database\ConnectionPool;
 use TYPO3\CMS\Core\Database\Query\Expression\ExpressionBuilder;
 use TYPO3\CMS\Core\Database\Query\QueryBuilder;
 
+use function array_keys;
 use function is_int;
 use function sprintf;
 
@@ -50,6 +55,8 @@ final class VaultMigrateFieldCommandTest extends TestCase
 
     private ConnectionPool $connectionPool;
 
+    private RecordLinkFactoryInterface $recordLinkFactory;
+
     private CommandTester $commandTester;
 
     protected function setUp(): void
@@ -58,6 +65,9 @@ final class VaultMigrateFieldCommandTest extends TestCase
 
         $this->vaultService   = $this->createStub(VaultServiceInterface::class);
         $this->connectionPool = $this->createStub(ConnectionPool::class);
+        // Links the uid as given; the live-uid lookup is RecordLinkFactory's.
+        $this->recordLinkFactory = self::createStub(RecordLinkFactoryInterface::class);
+        $this->recordLinkFactory->method('forField')->willReturnCallback($this->linkAsGiven(...));
 
         $this->rebuildCommandTester();
     }
@@ -68,6 +78,7 @@ final class VaultMigrateFieldCommandTest extends TestCase
         $command = new VaultMigrateFieldCommand(
             $this->vaultService,
             $this->connectionPool,
+            $this->recordLinkFactory,
         );
 
         self::assertSame('vault:migrate-field', $command->getName());
@@ -175,10 +186,10 @@ final class VaultMigrateFieldCommandTest extends TestCase
                     return true;
                 }),
                 'secret123',
-                self::callback(static fn (array $metadata): bool => $metadata['table'] === 'tx_myext_settings'
-                    && $metadata['field'] === 'api_key'
-                    && $metadata['uid'] === 1
-                    && $metadata['source'] === 'migration'),
+                self::callback(static fn (array $options): bool => $options['metadata']['table'] === 'tx_myext_settings'
+                    && $options['metadata']['field'] === 'api_key'
+                    && $options['metadata']['uid'] === 1
+                    && $options['metadata']['source'] === 'migration'),
             );
 
         $this->commandTester->setInputs(['yes']);
@@ -553,7 +564,7 @@ final class VaultMigrateFieldCommandTest extends TestCase
             ->with(
                 self::isString(),
                 '',                                 // null cast to empty string
-                self::callback(static fn (array $metadata): bool => $metadata['uid'] === 7),
+                self::callback(static fn (array $options): bool => $options['metadata']['uid'] === 7),
             );
 
         $this->commandTester->setInputs(['yes']);
@@ -563,6 +574,105 @@ final class VaultMigrateFieldCommandTest extends TestCase
         ]);
 
         self::assertSame(0, $exitCode);
+    }
+
+    /**
+     * A source field that cannot be cleared after the store is no failed
+     * migration: the vault holds the value. The report names the identifier,
+     * so the operator clears the field instead of re-running, which would
+     * store the value a second time.
+     */
+    #[Test]
+    public function aSourceThatCannotBeClearedIsReportedAsStoredWithItsIdentifier(): void
+    {
+        $vaultService = $this->useStrictVaultServiceMock();
+        $this->mockTableAndFieldExist('api_key');
+        $this->mockQueryReturnsRecords(
+            [['uid' => 1, 'api_key' => 'first']],
+            new DbalInvalidArgumentException('clear failed', 1795100302),
+        );
+
+        $stored             = new stdClass();
+        $stored->identifier = null;
+        $vaultService->expects(self::once())->method('store')->willReturnCallback(
+            static function (string $identifier) use ($stored): void {
+                $stored->identifier = $identifier;
+            },
+        );
+
+        $this->commandTester->setInputs(['yes']);
+        $exitCode = $this->commandTester->execute([
+            'table'          => 'tx_myext_settings',
+            'field'          => 'api_key',
+            '--clear-source' => true,
+        ]);
+
+        self::assertIsString($stored->identifier);
+        $display = preg_replace('/\s+/', ' ', $this->commandTester->getDisplay());
+        self::assertIsString($display);
+        self::assertStringContainsString('UID 1: secret ' . $stored->identifier . ' stored, source not cleared: clear failed', $display);
+        self::assertMatchesRegularExpression('/Successfully migrated\s+1\b/', $display);
+        self::assertMatchesRegularExpression('/Failed\s+0\b/', $display);
+        self::assertSame(1, $exitCode, 'An uncleared source still needs the operator');
+    }
+
+    /**
+     * Every uncleared row is listed with its identifier, also beyond the ten
+     * errors the summary shows: the operator clears each field by hand.
+     */
+    #[Test]
+    public function everyUnclearedSourceIsListed(): void
+    {
+        $vaultService = $this->useStrictVaultServiceMock();
+        $this->mockTableAndFieldExist('api_key');
+        $records = [];
+        for ($uid = 1; $uid <= 12; ++$uid) {
+            $records[] = ['uid' => $uid, 'api_key' => 'value-' . $uid];
+        }
+
+        $this->mockQueryReturnsRecords($records, new DbalInvalidArgumentException('clear failed', 1795100303));
+        $vaultService->expects(self::exactly(12))->method('store');
+
+        $this->commandTester->setInputs(['yes']);
+        $this->commandTester->execute([
+            'table'          => 'tx_myext_settings',
+            'field'          => 'api_key',
+            '--clear-source' => true,
+        ]);
+
+        $display = $this->commandTester->getDisplay();
+        self::assertSame(12, substr_count($display, 'stored, source not cleared'));
+        self::assertStringContainsString('UID 12: secret ', $display);
+        self::assertStringNotContainsString('more errors', $display);
+    }
+
+    /**
+     * The record link's live-uid lookup is a query. When it fails for one
+     * row, that row fails and the other rows are still migrated.
+     */
+    #[Test]
+    public function aRecordLinkLookupThatFailsFailsOnlyThatRow(): void
+    {
+        $vaultService = $this->useStrictVaultServiceMock();
+        $this->mockTableAndFieldExist('api_key');
+        $this->mockQueryReturnsRecords([
+            ['uid' => 1, 'api_key' => 'first'],
+            ['uid' => 2, 'api_key' => 'second'],
+            ['uid' => 3, 'api_key' => 'third'],
+        ]);
+        $this->recordLinkFactory = self::createStub(RecordLinkFactoryInterface::class);
+        $this->recordLinkFactory->method('forField')->willReturnCallback($this->linkOrFailForUidTwo(...));
+        $this->rebuildCommandTester();
+
+        $vaultService->expects(self::exactly(2))->method('store');
+
+        $this->commandTester->setInputs(['yes']);
+        $this->commandTester->execute([
+            'table' => 'tx_myext_settings',
+            'field' => 'api_key',
+        ]);
+
+        self::assertStringContainsString('UID 2: lookup failed', $this->commandTester->getDisplay());
     }
 
     /**
@@ -585,8 +695,8 @@ final class VaultMigrateFieldCommandTest extends TestCase
             ->with(
                 self::isString(),
                 'secret-str-uid',
-                self::callback(static fn (array $metadata): bool => $metadata['uid'] === 42
-                    && is_int($metadata['uid'])),
+                self::callback(static fn (array $options): bool => $options['metadata']['uid'] === 42
+                    && is_int($options['metadata']['uid'])),
             );
 
         $this->commandTester->setInputs(['yes']);
@@ -596,6 +706,65 @@ final class VaultMigrateFieldCommandTest extends TestCase
         ]);
 
         self::assertSame(0, $exitCode);
+    }
+
+    /**
+     * Orphan cleanup looks a linked record up by its `uid` column. A value
+     * read from another --uid-field column would name the wrong record, so
+     * such a secret is stored without a record link (#565).
+     */
+    #[Test]
+    public function storesNoRecordLinkWhenTheUidFieldIsNotUid(): void
+    {
+        $vaultService = $this->useStrictVaultServiceMock();
+        $this->mockTableAndFieldExist('api_key');
+        $this->mockQueryReturnsRecords([
+            ['legacy_id' => 42, 'api_key' => 'secret-legacy-id'],
+        ]);
+
+        $vaultService
+            ->expects(self::once())
+            ->method('store')
+            ->with(
+                self::isString(),
+                'secret-legacy-id',
+                self::callback(static fn (array $options): bool => array_keys($options) === ['metadata']
+                    && is_array($options['metadata'])
+                    && array_keys($options['metadata']) === ['migrated_at']),
+            );
+
+        $this->commandTester->setInputs(['yes']);
+        $exitCode = $this->commandTester->execute([
+            'table'       => 'tx_myext_settings',
+            'field'       => 'api_key',
+            '--uid-field' => 'legacy_id',
+        ]);
+
+        self::assertSame(0, $exitCode);
+    }
+
+    /**
+     * @param array<string, mixed> $extra
+     *
+     * @return array<string, mixed>
+     */
+    private function linkAsGiven(string $source, string $table, string $field, int $uid, array $extra = []): array
+    {
+        return SecretRecordLink::forField($source, $table, $field, $uid, $extra);
+    }
+
+    /**
+     * @param array<string, mixed> $extra
+     *
+     * @return array<string, mixed>
+     */
+    private function linkOrFailForUidTwo(string $source, string $table, string $field, int $uid, array $extra = []): array
+    {
+        if ($uid === 2) {
+            throw new DbalInvalidArgumentException('lookup failed', 1795100301);
+        }
+
+        return $this->linkAsGiven($source, $table, $field, $uid, $extra);
     }
 
     /**
@@ -609,6 +778,7 @@ final class VaultMigrateFieldCommandTest extends TestCase
         $command = new VaultMigrateFieldCommand(
             $this->vaultService,
             $this->connectionPool,
+            $this->recordLinkFactory,
         );
 
         $application = new Application();
@@ -645,7 +815,7 @@ final class VaultMigrateFieldCommandTest extends TestCase
     /**
      * @param array<int, array<string, mixed>> $records
      */
-    private function mockQueryReturnsRecords(array $records): void
+    private function mockQueryReturnsRecords(array $records, ?Throwable $clearFailure = null): void
     {
         $result = $this->createStub(Result::class);
         $result->method('fetchAllAssociative')->willReturn($records);
@@ -664,6 +834,11 @@ final class VaultMigrateFieldCommandTest extends TestCase
         $queryBuilder->method('expr')->willReturn($expressionBuilder);
         $queryBuilder->method('createNamedParameter')->willReturn(':dcValue1');
         $queryBuilder->method('executeQuery')->willReturn($result);
+        if ($clearFailure instanceof Throwable) {
+            $queryBuilder->method('update')->willReturnSelf();
+            $queryBuilder->method('set')->willReturnSelf();
+            $queryBuilder->method('executeStatement')->willThrowException($clearFailure);
+        }
 
         $this->connectionPool
             ->method('getQueryBuilderForTable')

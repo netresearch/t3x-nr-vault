@@ -146,6 +146,17 @@ final class MigrationControllerTest extends AbstractVaultFunctionalTestCase
         self::assertTrue($vaultService->exists($expectedIdentifier));
         self::assertSame('plaintext-api-key', $vaultService->retrieve($expectedIdentifier));
 
+        // The record link is stored under metadata with the keys orphan
+        // cleanup reads (#565), not as originalTable/originalColumn/originalUid.
+        $metadataJson = $connectionPool->getConnectionForTable('tx_nrvault_secret')
+            ->select(['metadata'], 'tx_nrvault_secret', ['identifier' => $expectedIdentifier])
+            ->fetchOne();
+        self::assertIsString($metadataJson);
+        self::assertSame(
+            ['source' => 'migration', 'table' => self::FIXTURE_TABLE, 'field' => self::FIXTURE_COLUMN, 'uid' => $uid],
+            json_decode($metadataJson, true),
+        );
+
         $vaultService->delete($expectedIdentifier, 'test cleanup');
     }
 
@@ -181,6 +192,50 @@ final class MigrationControllerTest extends AbstractVaultFunctionalTestCase
         $vaultService     = $this->get(VaultServiceInterface::class);
         $brokenIdentifier = self::FIXTURE_TABLE . '__' . self::FIXTURE_COLUMN . '__{' . $uid . '}';
         self::assertFalse($vaultService->exists($brokenIdentifier));
+    }
+
+    /**
+     * A pattern without {uid} gives every row the same identifier. With more
+     * than one row to migrate, the module refuses before it stores anything:
+     * each store would overwrite the previous row's secret, and the record
+     * link would name only the last row.
+     */
+    #[Test]
+    public function migrateColumnRefusesAPatternWithoutUidForSeveralRows(): void
+    {
+        $this->createMigrationFixtureTable();
+        $connection = $this->get(ConnectionPool::class)->getConnectionForTable(self::FIXTURE_TABLE);
+        $connection->insert(self::FIXTURE_TABLE, [self::FIXTURE_COLUMN => 'first-plaintext']);
+        $connection->insert(self::FIXTURE_TABLE, [self::FIXTURE_COLUMN => 'second-plaintext']);
+
+        $result = $this->invokeMigrateColumn(self::FIXTURE_TABLE, self::FIXTURE_COLUMN, 'shared_api_key');
+
+        self::assertNotNull($result->error, 'The pattern must be refused');
+        self::assertStringContainsString('{uid}', $result->error);
+        self::assertFalse($this->get(VaultServiceInterface::class)->exists('shared_api_key'), 'Nothing may be stored');
+        self::assertSame(
+            ['first-plaintext', 'second-plaintext'],
+            $connection->select([self::FIXTURE_COLUMN], self::FIXTURE_TABLE, [], [], ['uid' => 'ASC'])->fetchFirstColumn(),
+            'The columns stay unchanged',
+        );
+    }
+
+    /**
+     * A single row may still get a fixed identifier.
+     */
+    #[Test]
+    public function migrateColumnAcceptsAPatternWithoutUidForOneRow(): void
+    {
+        $this->createMigrationFixtureTable();
+        $connection = $this->get(ConnectionPool::class)->getConnectionForTable(self::FIXTURE_TABLE);
+        $connection->insert(self::FIXTURE_TABLE, [self::FIXTURE_COLUMN => 'only-plaintext']);
+
+        $result = $this->invokeMigrateColumn(self::FIXTURE_TABLE, self::FIXTURE_COLUMN, 'single_api_key');
+
+        self::assertSame(1, $result->migrated, 'Expected the one row to be migrated: ' . ($result->error ?? ''));
+        $vaultService = $this->get(VaultServiceInterface::class);
+        self::assertSame('only-plaintext', $vaultService->retrieve('single_api_key'));
+        $vaultService->delete('single_api_key', 'test cleanup');
     }
 
     /**

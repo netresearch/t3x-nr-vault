@@ -14,6 +14,8 @@ use Doctrine\DBAL\Schema\Column;
 use Doctrine\DBAL\Schema\Table;
 use Exception;
 use Netresearch\NrVault\Domain\Dto\MigrationResult;
+use Netresearch\NrVault\Domain\Dto\SecretRecordLink;
+use Netresearch\NrVault\Hook\RecordLinkFactoryInterface;
 use Netresearch\NrVault\Security\VaultPermission;
 use Netresearch\NrVault\Service\SecretDetectionService;
 use Netresearch\NrVault\Service\VaultServiceInterface;
@@ -43,6 +45,7 @@ use function is_int;
 use function is_object;
 use function is_string;
 use function sprintf;
+use function str_contains;
 
 /**
  * Backend module controller for secret migration wizard.
@@ -80,6 +83,7 @@ final readonly class MigrationController
         private IconFactory $iconFactory,
         private PageRenderer $pageRenderer,
         private ModuleAccessGuard $accessGuard,
+        private RecordLinkFactoryInterface $recordLinkFactory,
     ) {}
 
     /**
@@ -517,6 +521,14 @@ final readonly class MigrationController
                 ->executeQuery()
                 ->fetchAllAssociative();
 
+            // Without {uid} every row resolves to the same identifier: each
+            // store would overwrite the previous row's secret, and the record
+            // link would name only the last row, so orphan cleanup could
+            // delete a secret the other rows still hold.
+            if (!str_contains($identifierPattern, '{uid}') && $this->countRowsToMigrate($rows, $column) > 1) {
+                return MigrationResult::error($table, $column, 'The identifier pattern must contain {uid} to migrate more than one row');
+            }
+
             foreach ($rows as $row) {
                 $uidVal   = $row['uid'] ?? 0;
                 $uid      = is_numeric($uidVal) ? (int) $uidVal : 0;
@@ -535,10 +547,8 @@ final readonly class MigrationController
                 try {
                     // Store in vault
                     $this->vaultService->store($identifier, $value, [
-                        'source'         => 'migration',
-                        'originalTable'  => $table,
-                        'originalColumn' => $column,
-                        'originalUid'    => $uid,
+                        // A workspace version is linked through its live uid.
+                        'metadata' => $this->recordLinkFactory->forField(SecretRecordLink::SOURCE_MIGRATION, $table, $column, $uid),
                     ]);
 
                     // Update database with vault identifier
@@ -562,6 +572,25 @@ final readonly class MigrationController
         }
 
         return MigrationResult::withFailures($table, $column, $migrated, $failed, $skipped);
+    }
+
+    /**
+     * The rows migrateColumn() would store: those whose value is not a vault
+     * identifier yet.
+     *
+     * @param list<array<string, mixed>> $rows
+     */
+    private function countRowsToMigrate(array $rows, string $column): int
+    {
+        $count = 0;
+        foreach ($rows as $row) {
+            $value = $row[$column] ?? '';
+            if (is_string($value) && !IdentifierValidator::looksLikeVaultIdentifier($value)) {
+                ++$count;
+            }
+        }
+
+        return $count;
     }
 
     /**
