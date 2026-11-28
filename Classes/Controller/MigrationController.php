@@ -15,6 +15,8 @@ use Doctrine\DBAL\Schema\Table;
 use Exception;
 use Netresearch\NrVault\Domain\Dto\MigrationResult;
 use Netresearch\NrVault\Domain\Dto\SecretRecordLink;
+use Netresearch\NrVault\Exception\AccessDeniedException;
+use Netresearch\NrVault\Exception\SecretNotFoundException;
 use Netresearch\NrVault\Hook\RecordLinkFactoryInterface;
 use Netresearch\NrVault\Security\VaultPermission;
 use Netresearch\NrVault\Service\SecretDetectionService;
@@ -38,6 +40,7 @@ use TYPO3\CMS\Core\Page\PageRenderer;
 use TYPO3\CMS\Core\Type\ContextualFeedbackSeverity;
 
 use function assert;
+use function implode;
 use function in_array;
 use function is_array;
 use function is_bool;
@@ -481,9 +484,10 @@ final readonly class MigrationController
         string $column,
         string $identifierPattern,
     ): MigrationResult {
-        $migrated = 0;
-        $failed   = 0;
-        $skipped  = 0;
+        $migrated   = 0;
+        $failed     = 0;
+        $skipped    = 0;
+        $collisions = [];
 
         // Validate table and column names against database schema to prevent SQL injection
         try {
@@ -545,6 +549,15 @@ final readonly class MigrationController
                 $identifier = str_replace('{uid}', (string) $uid, $identifierPattern);
 
                 try {
+                    // store() on an identifier that exists rotates that
+                    // secret: its value and record link would be replaced by
+                    // this row's. Leave the row and the secret alone.
+                    if ($this->identifierIsTaken($identifier)) {
+                        ++$failed;
+                        $collisions[] = sprintf('%s (uid %d)', $identifier, $uid);
+                        continue;
+                    }
+
                     // Store in vault
                     $this->vaultService->store($identifier, $value, [
                         // A workspace version is linked through its live uid.
@@ -571,7 +584,32 @@ final readonly class MigrationController
             return MigrationResult::error($table, $column, $e->getMessage());
         }
 
-        return MigrationResult::withFailures($table, $column, $migrated, $failed, $skipped);
+        return new MigrationResult(
+            table: $table,
+            column: $column,
+            migrated: $migrated,
+            failed: $failed,
+            skipped: $skipped,
+            error: $collisions === [] ? null : 'Identifier already in use, row left unchanged: ' . implode(', ', $collisions),
+        );
+    }
+
+    /**
+     * Does a secret, a disabled one included, already hold this identifier?
+     * The lookup is the one store() classifies a write by. A secret the
+     * migrating user may not read exists too.
+     */
+    private function identifierIsTaken(string $identifier): bool
+    {
+        try {
+            $this->vaultService->getMetadata($identifier);
+
+            return true;
+        } catch (SecretNotFoundException) {
+            return false;
+        } catch (AccessDeniedException) {
+            return true;
+        }
     }
 
     /**
