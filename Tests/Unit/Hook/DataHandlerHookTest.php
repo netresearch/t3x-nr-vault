@@ -1017,9 +1017,54 @@ final class DataHandlerHookTest extends TestCase
         $this->vaultService->method('delete')->willThrowException(new RuntimeException('vault down', 1795000301));
         $this->failureLogger->expects(self::once())->method('error');
         $this->dataHandler->expects(self::once())->method('log')
-            ->with('tx_test', 7, 3, null, 1, self::stringContains('Vault error after discarding the workspace version, field "api_key"'));
+            ->with('tx_test', 7, 3, null, 1, self::stringContains('Vault secret of field "api_key" could not be deleted'));
 
         $this->discardInCommand(self::VERSION_ROW);
+    }
+
+    /**
+     * A holder lookup that fails proves nothing: the secret is kept, and the
+     * log says it was kept, not that a delete failed.
+     */
+    #[Test]
+    public function aFailedHolderLookupKeepsTheSecretAndSaysSo(): void
+    {
+        $this->mockDiscard(holders: 0);
+        $queryBuilder = $this->createMock(QueryBuilder::class);
+        $queryBuilder->method('count')->willReturnSelf();
+        $queryBuilder->method('from')->willReturnSelf();
+        $queryBuilder->method('where')->willReturnSelf();
+        $queryBuilder->method('executeQuery')->willThrowException(new RuntimeException('connection lost', 1795100401));
+        $connectionPool = $this->createMock(ConnectionPool::class);
+        $connectionPool->method('getQueryBuilderForTable')->willReturn($queryBuilder);
+        $this->connectionPool = $connectionPool;
+        $this->subject        = $this->hookWith(new RecordLinkFactory($this->connectionPool, $this->tcaSchemaFactory));
+
+        $this->vaultService->expects(self::never())->method('delete');
+        $this->dataHandler->expects(self::once())->method('log')
+            ->with('tx_test', 7, 3, null, 1, self::stringContains('Vault secret of field "api_key" kept, its holders could not be checked'));
+
+        $this->discardInCommand(self::VERSION_ROW);
+    }
+
+    /**
+     * A command that threw never reached processCmdmap_postProcess(). Once
+     * its DataHandler finished, a discard outside any command must not be
+     * collected for that DataHandler and deleted by its next command map.
+     */
+    #[Test]
+    public function aDataHandlerThatFinishedLeavesNoStaleCommand(): void
+    {
+        $this->mockDiscard(holders: 0);
+        $this->dataHandler->BE_USER = $this->backendUserIn(1);
+        $this->vaultService->expects(self::never())->method('delete');
+
+        $this->subject->processCmdmap_preProcess('version', 'tx_test', 7, ['action' => 'clearWSID'], $this->dataHandler, false);
+        $this->subject->processCmdmap_afterFinish($this->dataHandler);
+
+        $this->subject->processCmdmap_discardAction('tx_test', 7, self::VERSION_ROW);
+        $this->subject->processCmdmap_preProcess('version', 'tx_test', 9, ['action' => 'clearWSID'], $this->dataHandler, false);
+        $this->subject->processCmdmap_postProcess('version', 'tx_test', 9, ['action' => 'clearWSID'], $this->dataHandler, false);
     }
 
     /**

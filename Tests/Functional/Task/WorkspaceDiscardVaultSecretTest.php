@@ -129,9 +129,10 @@ final class WorkspaceDiscardVaultSecretTest extends AbstractVaultFunctionalTestC
     }
 
     /**
-     * Deleting a live record discards its versions first and then soft-deletes
-     * it. A secret the record shared only with a discarded version is held by
-     * nothing that is not deleted, so it goes.
+     * Deleting a live record in live discards its versions first and then
+     * soft-deletes it. Its own versions are no holders, so the delete itself
+     * removes the secret, with the record delete's preflight and audit
+     * reason; the discard finds nothing left.
      */
     #[Test]
     public function deletingTheLiveRecordDeletesTheSecretItSharedWithItsVersion(): void
@@ -157,6 +158,45 @@ final class WorkspaceDiscardVaultSecretTest extends AbstractVaultFunctionalTestC
         self::assertFalse($this->rowExists($versionUid), 'Deleting the live record must have discarded its version');
         self::assertTrue($this->rowExists($liveUid), 'The live record is only soft-deleted');
         self::assertFalse($vaultService->exists($identifier), 'No record that is not deleted holds the secret any more');
+        self::assertSame(1, $this->auditEntries($identifier, 'Record deleted'), 'The record delete removed the secret');
+        self::assertSame(0, $this->auditEntries($identifier, 'Workspace version discarded'), 'The discard found nothing left to delete');
+    }
+
+    /**
+     * A page delete soft-deletes the records on the page and discards their
+     * versions on the way, without a delete command per record. A record the
+     * recycler can restore keeps its secret: a soft-deleted row still holds
+     * the identifier.
+     */
+    #[Test]
+    public function aCascadedDeleteKeepsTheSecretOfTheSoftDeletedRecord(): void
+    {
+        $actionService = new ActionService();
+        $vaultService  = $this->get(VaultServiceInterface::class);
+
+        $page     = $actionService->createNewRecord('pages', 1, ['title' => 'Doomed folder', 'doktype' => 254]);
+        $pageUids = $page['pages'] ?? null;
+        self::assertIsArray($pageUids);
+        $pageUid = $pageUids[0] ?? null;
+        self::assertIsInt($pageUid);
+
+        $created     = $actionService->createNewRecord(self::TABLE, $pageUid, ['title' => self::LIVE_TITLE, 'api_key' => 'cascade-' . bin2hex(random_bytes(8))]);
+        $createdUids = $created[self::TABLE] ?? null;
+        self::assertIsArray($createdUids);
+        $liveUid = $createdUids[0] ?? null;
+        self::assertIsInt($liveUid);
+        $identifier = $this->fieldOf($liveUid);
+
+        $GLOBALS['BE_USER']->setWorkspace(self::WORKSPACE);
+        $actionService->modifyRecord(self::TABLE, $liveUid, ['title' => self::WORKSPACE_TITLE]);
+        $versionUid = $this->versionUidOf($liveUid);
+
+        $GLOBALS['BE_USER']->setWorkspace(0);
+        $actionService->deleteRecord('pages', $pageUid);
+
+        self::assertFalse($this->rowExists($versionUid), 'The page delete must have discarded the version');
+        self::assertTrue($this->rowExists($liveUid), 'The record on the page is only soft-deleted');
+        self::assertTrue($vaultService->exists($identifier), 'A record the recycler can restore keeps its secret');
     }
 
     /**
@@ -212,6 +252,13 @@ final class WorkspaceDiscardVaultSecretTest extends AbstractVaultFunctionalTestC
         self::assertNotSame('', $value);
 
         return $value;
+    }
+
+    private function auditEntries(string $identifier, string $reason): int
+    {
+        return $this->getConnectionPool()
+            ->getConnectionForTable('tx_nrvault_audit_log')
+            ->count('*', 'tx_nrvault_audit_log', ['secret_identifier' => $identifier, 'reason' => $reason]);
     }
 
     private function rowExists(int $uid): bool
