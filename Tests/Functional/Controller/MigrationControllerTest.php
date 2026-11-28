@@ -303,6 +303,26 @@ final class MigrationControllerTest extends AbstractVaultFunctionalTestCase
     }
 
     /**
+     * A row that already holds a vault identifier is skipped: nothing is
+     * stored and the column stays as it is.
+     */
+    #[Test]
+    public function migrateColumnSkipsARowThatAlreadyHoldsAnIdentifier(): void
+    {
+        $this->createMigrationFixtureTable();
+        $connection = $this->get(ConnectionPool::class)->getConnectionForTable(self::FIXTURE_TABLE);
+        $existing   = IdentifierValidator::generateUuid();
+        $connection->insert(self::FIXTURE_TABLE, [self::FIXTURE_COLUMN => $existing]);
+        $uid = (int) $connection->lastInsertId();
+
+        $result = $this->invokeMigrateColumn(self::FIXTURE_TABLE, self::FIXTURE_COLUMN, 'skip_{uid}');
+
+        self::assertSame([0, 1, 0], [$result->migrated, $result->skipped, $result->failed]);
+        self::assertFalse($this->get(VaultServiceInterface::class)->exists('skip_' . $uid), 'Nothing may be stored');
+        self::assertSame($existing, $connection->select([self::FIXTURE_COLUMN], self::FIXTURE_TABLE, ['uid' => $uid])->fetchOne());
+    }
+
+    /**
      * Invoke the private `MigrationController::migrateColumn()` via reflection.
      * The full backend-module render path (`handleRequest`/`configureAction`)
      * needs a module routing attribute on the request that functional tests do

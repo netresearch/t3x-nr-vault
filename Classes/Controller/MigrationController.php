@@ -69,6 +69,8 @@ final readonly class MigrationController
 
     private const ROW_FAILED = 'failed';
 
+    private const ROW_SKIPPED = 'skipped';
+
     private const ROW_IDENTIFIER_TAKEN = 'identifier_taken';
 
     /**
@@ -490,9 +492,7 @@ final readonly class MigrationController
         string $column,
         string $identifierPattern,
     ): MigrationResult {
-        $migrated   = 0;
-        $failed     = 0;
-        $skipped    = 0;
+        $outcomes   = [self::ROW_MIGRATED => 0, self::ROW_SKIPPED => 0, self::ROW_FAILED => 0, self::ROW_IDENTIFIER_TAKEN => 0];
         $collisions = [];
 
         // Validate table and column names against database schema to prevent SQL injection
@@ -522,29 +522,11 @@ final readonly class MigrationController
             }
 
             foreach ($rows as $row) {
-                $uidVal   = $row['uid'] ?? 0;
-                $uid      = is_numeric($uidVal) ? (int) $uidVal : 0;
-                $valueVal = $row[$column] ?? '';
-                $value    = is_string($valueVal) ? $valueVal : '';
-
-                // Skip if already looks like a vault identifier
-                if (IdentifierValidator::looksLikeVaultIdentifier($value)) {
-                    ++$skipped;
-                    continue;
-                }
-
-                // Generate identifier from pattern
-                $identifier = str_replace('{uid}', (string) $uid, $identifierPattern);
-
-                $outcome = $this->migrateRow($table, $column, $uid, $value, $identifier);
-                if ($outcome === self::ROW_MIGRATED) {
-                    ++$migrated;
-                } else {
-                    ++$failed;
-                }
+                ['outcome' => $outcome, 'label' => $label] = $this->migrateRow($table, $column, $identifierPattern, $row);
+                ++$outcomes[$outcome];
 
                 if ($outcome === self::ROW_IDENTIFIER_TAKEN) {
-                    $collisions[] = sprintf('%s (uid %d)', $identifier, $uid);
+                    $collisions[] = $label;
                 }
             }
         } catch (DbalException $e) {
@@ -554,9 +536,9 @@ final readonly class MigrationController
         return new MigrationResult(
             table: $table,
             column: $column,
-            migrated: $migrated,
-            failed: $failed,
-            skipped: $skipped,
+            migrated: $outcomes[self::ROW_MIGRATED],
+            failed: $outcomes[self::ROW_FAILED] + $outcomes[self::ROW_IDENTIFIER_TAKEN],
+            skipped: $outcomes[self::ROW_SKIPPED],
             error: $collisions === [] ? null : 'Identifier already in use, row left unchanged: ' . implode(', ', $collisions),
         );
     }
@@ -592,11 +574,33 @@ final readonly class MigrationController
 
     /**
      * Store one row's value under its identifier and write the identifier
-     * into the column.
+     * into the column. A value that is already a vault identifier is skipped.
      *
+     * @param array<string, mixed> $row
+     *
+     * @return array{outcome: self::ROW_*, label: string} the label names the identifier and uid
+     */
+    private function migrateRow(string $table, string $column, string $identifierPattern, array $row): array
+    {
+        $uidVal   = $row['uid'] ?? 0;
+        $uid      = is_numeric($uidVal) ? (int) $uidVal : 0;
+        $valueVal = $row[$column] ?? '';
+        $value    = is_string($valueVal) ? $valueVal : '';
+
+        $identifier = str_replace('{uid}', (string) $uid, $identifierPattern);
+        $label      = sprintf('%s (uid %d)', $identifier, $uid);
+
+        if (IdentifierValidator::looksLikeVaultIdentifier($value)) {
+            return ['outcome' => self::ROW_SKIPPED, 'label' => $label];
+        }
+
+        return ['outcome' => $this->storeRow($table, $column, $uid, $value, $identifier), 'label' => $label];
+    }
+
+    /**
      * @return self::ROW_* the outcome
      */
-    private function migrateRow(string $table, string $column, int $uid, string $value, string $identifier): string
+    private function storeRow(string $table, string $column, int $uid, string $value, string $identifier): string
     {
         try {
             // store() on an identifier that exists rotates that secret: its
