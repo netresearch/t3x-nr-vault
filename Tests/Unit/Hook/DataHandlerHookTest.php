@@ -1071,6 +1071,54 @@ final class DataHandlerHookTest extends TestCase
     }
 
     /**
+     * A discard outside any command map, after a command that threw, must
+     * not be collected for the DataHandler that threw: its next command would
+     * settle it.
+     */
+    #[Test]
+    public function aDiscardOutsideACommandAfterOneThrewIsNotCollected(): void
+    {
+        $this->mockDiscard(holders: 0);
+        $this->dataHandler->BE_USER = $this->backendUserIn(1);
+        $this->vaultService->expects(self::never())->method('delete');
+
+        $this->subject->processCmdmap_beforeStart($this->dataHandler);
+        $this->subject->processCmdmap_preProcess('version', 'tx_test', 7, ['action' => 'clearWSID'], $this->dataHandler, false);
+        // The command throws here: no postProcess, no afterFinish.
+
+        $this->subject->processCmdmap_beforeStart($this->dataHandler);
+        $this->subject->processCmdmap_discardAction('tx_test', 7, self::VERSION_ROW);
+        $this->subject->processCmdmap_preProcess('version', 'tx_test', 9, ['action' => 'clearWSID'], $this->dataHandler, false);
+        $this->subject->processCmdmap_postProcess('version', 'tx_test', 9, ['action' => 'clearWSID'], $this->dataHandler, false);
+    }
+
+    /**
+     * A copy that threw before postProcess leaves its duplication context
+     * armed. The DataHandler's next command map must not treat an ordinary
+     * write as a duplication pass, which would discard the submitted value.
+     */
+    #[Test]
+    public function aCopyThatThrewLeavesNoDuplicationContextForTheNextCommandMap(): void
+    {
+        $this->mockTcaSchemaForTable('tx_test', [
+            'api_key' => ['type' => 'input', 'renderType' => 'vaultSecret'],
+        ]);
+        $this->dataHandler->dontProcessTransformations = true;
+
+        $this->subject->processCmdmap_beforeStart($this->dataHandler);
+        $this->subject->processCmdmap_preProcess('copy', 'tx_test', 42, null, $this->dataHandler, false);
+        // The copy throws here: no postProcess, no afterFinish.
+
+        $this->subject->processCmdmap_beforeStart($this->dataHandler);
+
+        $fieldArray = ['api_key' => 'a-submitted-secret'];
+        $this->subject->processDatamap_preProcessFieldArray($fieldArray, 'tx_test', 'NEW1', $this->dataHandler);
+
+        self::assertIsString($fieldArray['api_key']);
+        self::assertMatchesRegularExpression(self::UUID_PATTERN, $fieldArray['api_key'], 'The value becomes a new secret, not a discarded duplicate');
+    }
+
+    /**
      * Logging a failure that throws (the DataHandler log here; the reporter
      * guards its own logger) must not stop the settle step: the next
      * candidate is still deleted.

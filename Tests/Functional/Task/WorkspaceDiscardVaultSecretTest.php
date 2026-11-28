@@ -73,6 +73,7 @@ final class WorkspaceDiscardVaultSecretTest extends AbstractVaultFunctionalTestC
 
         self::assertFalse($this->rowExists($versionUid), 'Discarding must have removed the version row');
         self::assertFalse($vaultService->exists($identifier), 'The secret only the discarded version held must be deleted');
+        self::assertSame(1, $this->auditEntries($identifier, 'Workspace version discarded'), 'The discard deleted the secret');
     }
 
     /**

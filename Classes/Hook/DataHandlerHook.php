@@ -638,15 +638,19 @@ final class DataHandlerHook
      * nested in itself, so an entry it still has on the stack, and its
      * candidates, are left over from a command that threw before
      * processCmdmap_postProcess(); core has no try/finally to report that.
-     * They are dropped here, and the secrets they name are kept.
+     * They are dropped here, and the secrets they name are kept. A copy or
+     * localize that threw also leaves its duplication context armed, which
+     * would make the datamap pass discard a later scalar vault value; it is
+     * dropped too.
      */
     public function processCmdmap_beforeStart(DataHandler $dataHandler): void // NOSONAR: TYPO3 DataHandler hook method name (fixed API contract)
     {
+        $handlerId             = spl_object_id($dataHandler);
         $this->commandHandlers = array_values(array_filter(
             $this->commandHandlers,
             static fn (DataHandler $handler): bool => $handler !== $dataHandler,
         ));
-        unset($this->discardedVersionSecrets[spl_object_id($dataHandler)]);
+        unset($this->discardedVersionSecrets[$handlerId], $this->duplicationCommands[$handlerId]);
     }
 
     /**
@@ -801,11 +805,13 @@ final class DataHandlerHook
 
     /**
      * Does any row of the table, soft-deleted rows and other versions
-     * included, hold the identifier in this field? A soft-deleted record can
-     * come back from the recycler and needs its secret then: a delete
-     * discards the versions of a record it only soft-deletes, both directly
-     * and in a cascade (a page, inline children, translations). Orphan
-     * cleanup removes the secret once the record is gone for good.
+     * included, hold the identifier in this field? A soft-deleted row counts:
+     * a cascade (a page, inline children, translations) and the publish of a
+     * delete placeholder discard the versions of a record they only
+     * soft-delete, and that record can come back from the recycler. A record
+     * deleted by its own delete command has lost its secret in
+     * processCmdmap_preProcess() already, unless another row that is not
+     * soft-deleted, such as one of its versions, holds it (#596).
      */
     private function fieldHoldsIdentifier(string $table, string $fieldName, string $identifier): bool
     {
