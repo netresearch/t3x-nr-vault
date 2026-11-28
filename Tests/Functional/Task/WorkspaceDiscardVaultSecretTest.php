@@ -129,13 +129,13 @@ final class WorkspaceDiscardVaultSecretTest extends AbstractVaultFunctionalTestC
     }
 
     /**
-     * Deleting a live record in live discards its versions first and then
-     * soft-deletes it. Its own versions are no holders, so the delete itself
-     * removes the secret, with the record delete's preflight and audit
-     * reason; the discard finds nothing left.
+     * Deleting a live record discards its versions first and then
+     * soft-deletes it. The version holds the secret when the delete runs, and
+     * the soft-deleted record holds it when the discard settles, so the
+     * secret stays for a restore and for orphan cleanup.
      */
     #[Test]
-    public function deletingTheLiveRecordDeletesTheSecretItSharedWithItsVersion(): void
+    public function deletingTheLiveRecordKeepsTheSecretItSharedWithItsVersion(): void
     {
         $actionService = new ActionService();
         $vaultService  = $this->get(VaultServiceInterface::class);
@@ -157,9 +157,8 @@ final class WorkspaceDiscardVaultSecretTest extends AbstractVaultFunctionalTestC
 
         self::assertFalse($this->rowExists($versionUid), 'Deleting the live record must have discarded its version');
         self::assertTrue($this->rowExists($liveUid), 'The live record is only soft-deleted');
-        self::assertFalse($vaultService->exists($identifier), 'No record that is not deleted holds the secret any more');
-        self::assertSame(1, $this->auditEntries($identifier, 'Record deleted'), 'The record delete removed the secret');
-        self::assertSame(0, $this->auditEntries($identifier, 'Workspace version discarded'), 'The discard found nothing left to delete');
+        self::assertTrue($vaultService->exists($identifier), 'The soft-deleted record still holds the secret');
+        self::assertSame(0, $this->auditEntries($identifier, 'Workspace version discarded'), 'The discard must not delete the secret');
     }
 
     /**

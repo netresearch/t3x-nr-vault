@@ -585,15 +585,11 @@ use it only with a uid that is already the live one.
 The vault field hooks (TCA and FlexForm fields, record copies) and both
 migration paths write this link themselves. Inside a workspace the hooks link
 the live record, never the uid of a workspace version.
-Discarding a workspace version deletes a secret entered on that version once
-no row of the table holds the identifier any more, soft-deleted rows included,
-so a record restored from the recycler keeps its secret; a version that shares
-the live record's secret leaves it alone. Deleting a live record in the live
-workspace does not count its own versions as holders, so a secret the record
-shared only with its versions goes with the delete. A discard while no
-DataHandler command map is being processed (a direct ``deleteAction()`` call
-from an extension) keeps the secret; a ``deleteAction()`` inside a command, as
-``version_swap`` makes, is handled.
+Discarding a workspace version deletes a secret entered on that version once no row of the table holds the identifier any more, soft-deleted rows included.
+A version that shares the live record's secret therefore leaves it alone, and a record restored from the recycler keeps its secret.
+Deleting a live record discards its versions and soft-deletes the record, so the secret stays until orphan cleanup finds the record gone.
+A discard while no DataHandler command map is being processed keeps the secret; core's ``cleanup:versions`` command is such a caller.
+A ``deleteAction()`` inside a command, as ``version_swap`` makes, is handled.
 
 .. _api-example-retrieving:
 

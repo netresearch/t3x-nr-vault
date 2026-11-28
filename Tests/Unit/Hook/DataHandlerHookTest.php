@@ -1048,23 +1048,57 @@ final class DataHandlerHookTest extends TestCase
     }
 
     /**
-     * A command that threw never reached processCmdmap_postProcess(). Once
-     * its DataHandler finished, a discard outside any command must not be
-     * collected for that DataHandler and deleted by its next command map.
+     * A command that threw never reached processCmdmap_postProcess(), and
+     * core calls no hook to say so. When the same DataHandler starts its next
+     * command map, the left-over candidate must not be settled by that map's
+     * first command.
      */
     #[Test]
-    public function aDataHandlerThatFinishedLeavesNoStaleCommand(): void
+    public function aCommandThatThrewLeavesNoCandidateForTheNextCommandMap(): void
     {
         $this->mockDiscard(holders: 0);
         $this->dataHandler->BE_USER = $this->backendUserIn(1);
         $this->vaultService->expects(self::never())->method('delete');
 
+        $this->subject->processCmdmap_beforeStart($this->dataHandler);
         $this->subject->processCmdmap_preProcess('version', 'tx_test', 7, ['action' => 'clearWSID'], $this->dataHandler, false);
-        $this->subject->processCmdmap_afterFinish($this->dataHandler);
-
         $this->subject->processCmdmap_discardAction('tx_test', 7, self::VERSION_ROW);
+        // The command throws here: no postProcess, no afterFinish.
+
+        $this->subject->processCmdmap_beforeStart($this->dataHandler);
         $this->subject->processCmdmap_preProcess('version', 'tx_test', 9, ['action' => 'clearWSID'], $this->dataHandler, false);
         $this->subject->processCmdmap_postProcess('version', 'tx_test', 9, ['action' => 'clearWSID'], $this->dataHandler, false);
+    }
+
+    /**
+     * Logging a failure that throws (the DataHandler log here; the reporter
+     * guards its own logger) must not stop the settle step: the next
+     * candidate is still deleted.
+     */
+    #[Test]
+    public function aFailingFailureLogDoesNotStopTheRemainingCandidates(): void
+    {
+        $this->mockDiscard(holders: 0);
+        $this->dataHandler->BE_USER = $this->backendUserIn(1);
+        $this->dataHandler->method('log')->willThrowException(new RuntimeException('log down', 1795100501));
+        $deleted              = new stdClass();
+        $deleted->identifiers = [];
+        $this->vaultService->method('delete')->willReturnCallback(
+            static function (string $identifier) use ($deleted): void {
+                if ($identifier === self::EXISTING_UUID) {
+                    throw new RuntimeException('vault down', 1795100502);
+                }
+
+                $deleted->identifiers[] = $identifier;
+            },
+        );
+
+        $this->subject->processCmdmap_preProcess('version', 'tx_test', 7, ['action' => 'clearWSID'], $this->dataHandler, false);
+        $this->subject->processCmdmap_discardAction('tx_test', 7, self::VERSION_ROW);
+        $this->subject->processCmdmap_discardAction('tx_test', 8, ['uid' => 8, 't3ver_wsid' => 1, 'api_key' => self::SECOND_UUID]);
+        $this->subject->processCmdmap_postProcess('version', 'tx_test', 7, ['action' => 'clearWSID'], $this->dataHandler, false);
+
+        self::assertSame([self::SECOND_UUID], $deleted->identifiers);
     }
 
     /**
