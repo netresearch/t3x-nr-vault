@@ -44,6 +44,8 @@ final class OrphanCleanupTaskTest extends TestCase
 {
     private const CLEANUP_REASON = 'Scheduler orphan cleanup';
 
+    private const MSG_UNKNOWN_TABLE = 'unknown table';
+
     protected bool $resetSingletonInstances = true;
 
     private VaultServiceInterface&MockObject $vaultService;
@@ -1116,7 +1118,7 @@ final class OrphanCleanupTaskTest extends TestCase
             ->expects($this->once())
             ->method('warning')
             ->with(
-                self::stringContains('unknown table'),
+                self::stringContains(self::MSG_UNKNOWN_TABLE),
                 self::callback(static fn (array $context): bool => ($context['table'] ?? null) === 'no_such_table'),
             );
 
@@ -1149,7 +1151,7 @@ final class OrphanCleanupTaskTest extends TestCase
         $this->logger
             ->expects($this->once())
             ->method('warning')
-            ->with(self::stringContains('unknown table'), self::anything());
+            ->with(self::stringContains(self::MSG_UNKNOWN_TABLE), self::anything());
 
         $task = $this->createTask();
         $task->setLogger($this->logger);
@@ -1176,7 +1178,7 @@ final class OrphanCleanupTaskTest extends TestCase
         $this->mockUnknownTable();
 
         $checkerLogger = $this->createMock(LoggerInterface::class);
-        $checkerLogger->expects($this->once())->method('warning')->with(self::stringContains('unknown table'), self::anything());
+        $checkerLogger->expects($this->once())->method('warning')->with(self::stringContains(self::MSG_UNKNOWN_TABLE), self::anything());
 
         $task = new OrphanCleanupTask(
             $this->connectionPool,
