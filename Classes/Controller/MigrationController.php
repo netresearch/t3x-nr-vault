@@ -598,27 +598,28 @@ final readonly class MigrationController
             // store() on an identifier that exists rotates that secret: its
             // value and record link would be replaced by this row's. Leave
             // the row and the secret alone.
-            if ($this->identifierIsTaken($identifier)) {
-                return ['outcome' => self::ROW_IDENTIFIER_TAKEN, 'label' => $label];
+            $outcome = self::ROW_IDENTIFIER_TAKEN;
+            if (!$this->identifierIsTaken($identifier)) {
+                $this->vaultService->store($identifier, $value, [
+                    // A workspace version is linked through its live uid.
+                    'metadata' => $this->recordLinkFactory->forField(SecretRecordLink::SOURCE_MIGRATION, $table, $column, $uid),
+                ]);
+
+                // The column now holds the vault identifier, not the original value.
+                $updateBuilder = $this->connectionPool->getQueryBuilderForTable($table);
+                $updateBuilder
+                    ->update($table)
+                    ->set($column, $identifier)
+                    ->where($updateBuilder->expr()->eq('uid', $uid))
+                    ->executeStatement();
+
+                $outcome = self::ROW_MIGRATED;
             }
-
-            $this->vaultService->store($identifier, $value, [
-                // A workspace version is linked through its live uid.
-                'metadata' => $this->recordLinkFactory->forField(SecretRecordLink::SOURCE_MIGRATION, $table, $column, $uid),
-            ]);
-
-            // The column now holds the vault identifier, not the original value.
-            $updateBuilder = $this->connectionPool->getQueryBuilderForTable($table);
-            $updateBuilder
-                ->update($table)
-                ->set($column, $identifier)
-                ->where($updateBuilder->expr()->eq('uid', $uid))
-                ->executeStatement();
-
-            return ['outcome' => self::ROW_MIGRATED, 'label' => $label];
         } catch (Exception) {
-            return ['outcome' => self::ROW_FAILED, 'label' => $label];
+            $outcome = self::ROW_FAILED;
         }
+
+        return ['outcome' => $outcome, 'label' => $label];
     }
 
     /**
