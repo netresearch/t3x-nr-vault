@@ -19,9 +19,8 @@ use TYPO3\CMS\Core\Database\ConnectionPool;
 use function is_numeric;
 
 /**
- * Decides whether a linked secret is an orphan: the one question both orphan
- * cleanups (`OrphanCleanupTask`, `vault:cleanup-orphans`) ask before they
- * delete.
+ * Decides whether a linked secret is an orphan (see
+ * OrphanReferenceCheckerInterface).
  *
  * A secret is an orphan when its linked record (table, uid) no longer exists,
  * deleted rows included.
@@ -31,15 +30,16 @@ use function is_numeric;
  * resolve, or a query that errors, proves nothing about the record and answers
  * false.
  */
-final readonly class OrphanReferenceChecker
+final readonly class OrphanReferenceChecker implements OrphanReferenceCheckerInterface
 {
     public function __construct(
         private ConnectionPool $connectionPool,
         private LoggerInterface $logger = new NullLogger(),
     ) {}
 
-    public function isOrphaned(OrphanReference $reference, string $identifier): bool
+    public function isOrphaned(OrphanReference $reference, string $identifier, ?LoggerInterface $logger = null): bool
     {
+        $logger ??= $this->logger;
         $context = [
             'table'      => $reference->table,
             'uid'        => $reference->uid,
@@ -50,7 +50,7 @@ final readonly class OrphanReferenceChecker
             // A table mapped to another connection lives in that database.
             $connection = $this->connectionPool->getConnectionForTable($reference->table);
             if (!$connection->createSchemaManager()->tablesExist([$reference->table])) {
-                $this->logger->warning('Orphan reference names an unknown table; keeping the secret', $context);
+                $logger->warning('Secret {identifier} links {table}:{uid}, an unknown table; keeping the secret', $context);
 
                 return false;
             }
@@ -70,8 +70,8 @@ final readonly class OrphanReferenceChecker
             // Anything but a count proves nothing: keep the secret.
             return is_numeric($count) && (int) $count === 0;
         } catch (Throwable $e) {
-            $this->logger->warning(
-                'Orphan reference could not be resolved; keeping the secret',
+            $logger->warning(
+                'Secret {identifier} links {table}:{uid}, which could not be resolved ({error}); keeping the secret',
                 $context + ['error' => $e->getMessage()],
             );
 

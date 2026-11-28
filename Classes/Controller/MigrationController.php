@@ -15,7 +15,7 @@ use Doctrine\DBAL\Schema\Table;
 use Exception;
 use Netresearch\NrVault\Domain\Dto\MigrationResult;
 use Netresearch\NrVault\Domain\Dto\SecretRecordLink;
-use Netresearch\NrVault\Hook\RecordLinkFactory;
+use Netresearch\NrVault\Hook\RecordLinkFactoryInterface;
 use Netresearch\NrVault\Security\VaultPermission;
 use Netresearch\NrVault\Service\SecretDetectionService;
 use Netresearch\NrVault\Service\VaultServiceInterface;
@@ -82,7 +82,7 @@ final readonly class MigrationController
         private IconFactory $iconFactory,
         private PageRenderer $pageRenderer,
         private ModuleAccessGuard $accessGuard,
-        private RecordLinkFactory $recordLinkFactory,
+        private RecordLinkFactoryInterface $recordLinkFactory,
     ) {}
 
     /**

@@ -14,6 +14,7 @@ use InvalidArgumentException;
 use Netresearch\NrVault\Exception\SecretNotFoundException;
 use Netresearch\NrVault\Exception\VaultException;
 use Netresearch\NrVault\Hook\FlexFormVaultHook;
+use Netresearch\NrVault\Hook\RecordLinkFactory;
 use Netresearch\NrVault\Hook\VaultFailureReporter;
 use Netresearch\NrVault\Service\VaultServiceInterface;
 use Netresearch\NrVault\Tests\Unit\TestCase;
@@ -98,6 +99,7 @@ final class FlexFormVaultHookTest extends TestCase
                     self::createStub(LoggerInterface::class),
                 ),
             ),
+            new RecordLinkFactory($this->connectionPool, $this->tcaSchemaFactory),
         );
     }
 

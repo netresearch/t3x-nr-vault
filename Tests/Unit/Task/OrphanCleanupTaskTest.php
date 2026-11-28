@@ -15,6 +15,7 @@ use Netresearch\NrVault\Domain\Dto\SecretRecordLink;
 use Netresearch\NrVault\Domain\Model\Secret;
 use Netresearch\NrVault\Domain\Repository\SecretRepositoryInterface;
 use Netresearch\NrVault\Exception\VaultException;
+use Netresearch\NrVault\Service\OrphanReferenceChecker;
 use Netresearch\NrVault\Service\VaultServiceInterface;
 use Netresearch\NrVault\Task\OrphanCleanupTask;
 use Netresearch\NrVault\Tests\Unit\Fixtures\SecretFixtureBuilder;
@@ -41,20 +42,6 @@ use function array_key_exists;
 #[AllowMockObjectsWithoutExpectations]
 final class OrphanCleanupTaskTest extends TestCase
 {
-    /**
-     * Columns the mocked schema reports, keyed like listTableColumns(): every
-     * field name the fixtures link to, so the checker's column check passes.
-     */
-    private const LINKED_COLUMNS = [
-        'api_key'         => null,
-        'k'               => null,
-        'key'             => null,
-        'secret'          => null,
-        'x'               => null,
-        'pi_flexform'     => null,
-        'settings.apikey' => null,
-    ];
-
     private const CLEANUP_REASON = 'Scheduler orphan cleanup';
 
     protected bool $resetSingletonInstances = true;
@@ -748,7 +735,7 @@ final class OrphanCleanupTaskTest extends TestCase
      * Kill Coalesce on the field fallback — field falls back to flexField.
      */
     #[Test]
-    public function parseMetadataReferenceFallsBackToFlexFieldWhenFieldMissing(): void
+    public function theReferenceFallsBackToFlexFieldWhenFieldIsMissing(): void
     {
         $this->mockPage([
             $this->createSecret(
@@ -925,7 +912,7 @@ final class OrphanCleanupTaskTest extends TestCase
      * Kill CastInt on the uid parse — uid cast from numeric string.
      */
     #[Test]
-    public function parseMetadataReferenceCastsStringUidToInt(): void
+    public function theReferenceCastsAStringUidToInt(): void
     {
         $identifier = 'id-for-string-uid';
         $this->mockPage([
@@ -1149,6 +1136,7 @@ final class OrphanCleanupTaskTest extends TestCase
             $this->vaultService,
             $logManager,
             $this->secretRepository,
+            new OrphanReferenceChecker($this->connectionPool),
         );
     }
 
@@ -1208,7 +1196,6 @@ final class OrphanCleanupTaskTest extends TestCase
     {
         $schemaManager = $this->createMock(AbstractSchemaManager::class);
         $schemaManager->method('tablesExist')->willReturn(true);
-        $schemaManager->method('listTableColumns')->willReturn(self::LINKED_COLUMNS);
 
         $connection = $this->createMock(Connection::class);
         $connection->method('createSchemaManager')->willReturn($schemaManager);

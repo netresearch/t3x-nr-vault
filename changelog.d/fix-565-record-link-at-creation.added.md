@@ -1,1 +1,2 @@
 - `SecretRecordLink` (`Netresearch\NrVault\Domain\Dto`) builds the record link a caller passes as the `metadata` option of `VaultServiceInterface::store()` so that orphan cleanup can find the secret, and holds the list of sources the cleanup considers.
+- `RecordLinkFactoryInterface` (`Netresearch\NrVault\Hook`) builds that link for the live record, also when given the uid of a workspace version; inject it to link a secret your extension stores. `OrphanReferenceCheckerInterface` (`Netresearch\NrVault\Service`) is the check both orphan cleanups share.

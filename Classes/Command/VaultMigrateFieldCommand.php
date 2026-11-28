@@ -9,9 +9,10 @@ declare(strict_types=1);
 
 namespace Netresearch\NrVault\Command;
 
+use Doctrine\DBAL\Exception as DbalException;
 use Netresearch\NrVault\Domain\Dto\SecretRecordLink;
 use Netresearch\NrVault\Exception\VaultException;
-use Netresearch\NrVault\Hook\RecordLinkFactory;
+use Netresearch\NrVault\Hook\RecordLinkFactoryInterface;
 use Netresearch\NrVault\Service\VaultServiceInterface;
 use Netresearch\NrVault\Utility\IdentifierValidator;
 use SensitiveParameter;
@@ -53,7 +54,7 @@ final class VaultMigrateFieldCommand extends Command
     public function __construct(
         private readonly VaultServiceInterface $vaultService,
         private readonly ConnectionPool $connectionPool,
-        private readonly ?RecordLinkFactory $recordLinkFactory = null,
+        private readonly RecordLinkFactoryInterface $recordLinkFactory,
     ) {
         parent::__construct();
     }
@@ -292,7 +293,8 @@ final class VaultMigrateFieldCommand extends Command
                     if (is_string($value)) {
                         sodium_memzero($value);
                     }
-                } catch (VaultException $e) {
+                } catch (VaultException|DbalException $e) {
+                    // A failed live-uid lookup fails this row, not the run.
                     ++$failed;
                     $errors[] = sprintf('UID %d: %s', $uid, $e->getMessage());
                 }
@@ -436,11 +438,13 @@ final class VaultMigrateFieldCommand extends Command
      */
     private function recordLink(string $table, string $field, int $uid): array
     {
-        $extra = ['migrated_at' => time()];
-
-        return $this->recordLinkFactory instanceof RecordLinkFactory
-            ? $this->recordLinkFactory->forField(SecretRecordLink::SOURCE_MIGRATION, $table, $field, $uid, $extra)
-            : SecretRecordLink::forField(SecretRecordLink::SOURCE_MIGRATION, $table, $field, $uid, $extra);
+        return $this->recordLinkFactory->forField(
+            SecretRecordLink::SOURCE_MIGRATION,
+            $table,
+            $field,
+            $uid,
+            ['migrated_at' => time()],
+        );
     }
 
     private function clearSourceField(string $table, string $field, string $uidField, int $uid): void

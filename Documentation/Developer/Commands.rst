@@ -1168,9 +1168,11 @@ vault:cleanup-orphans
 Clean up orphaned vault secrets from deleted TCA records.
 
 When records with vault-backed fields disappear without DataHandler (a hard
-delete in SQL, a dropped extension table), their vault secrets may become
-orphaned. This command identifies and removes such orphaned secrets. The
-:guilabel:`Vault Orphan Cleanup` scheduler task applies the same rules.
+delete in SQL, for instance), their vault secrets may become orphaned. This
+command identifies and removes such orphaned secrets. The
+:guilabel:`Vault Orphan Cleanup` scheduler task applies the same rules. The
+secrets of a dropped extension table are kept (see below); remove them with
+:ref:`vault:delete <command-delete>`.
 
 A secret is a candidate only when its ``metadata`` holds a record link
 (``source``, ``table``, ``field`` or ``flexField``, ``uid``) with one of the
@@ -1185,7 +1187,8 @@ following hold:
 
 Inside a workspace the link names the live record, so publishing a version
 does not orphan its secret. A table or connection the command cannot resolve
-keeps the secret and logs a warning; it is never read as "record gone".
+keeps the secret; it is never read as "record gone". The command prints a
+warning naming the secret and the linked record after the progress bar.
 
 .. important::
 

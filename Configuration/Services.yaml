@@ -52,6 +52,7 @@ services:
   # grepping `Classes/` + `Tests/Functional/` + `Tests/Fuzz/`:
   #   - VaultServiceInterface: 3 sites (Form/Element/Task)
   #   - SecretRepositoryInterface: OrphanCleanupTask scheduler context
+  #   - OrphanReferenceCheckerInterface: OrphanCleanupTask scheduler context
   # Every other alias resolves via constructor DI only and can stay private.
 
   Netresearch\NrVault\Configuration\ExtensionConfigurationInterface:
@@ -191,6 +192,15 @@ services:
   Netresearch\NrVault\Storage\Aws\AwsClientFactory:
     arguments:
       $httpClient: '@nr_vault.aws.http_client'
+
+  Netresearch\NrVault\Hook\RecordLinkFactoryInterface:
+    alias: Netresearch\NrVault\Hook\RecordLinkFactory
+
+  Netresearch\NrVault\Service\OrphanReferenceCheckerInterface:
+    alias: Netresearch\NrVault\Service\OrphanReferenceChecker
+    # public: OrphanCleanupTask resolves it via
+    # GeneralUtility::makeInstance(OrphanReferenceCheckerInterface::class).
+    public: true
 
   Netresearch\NrVault\Domain\Repository\SecretRepositoryInterface:
     alias: Netresearch\NrVault\Domain\Repository\SecretRepository

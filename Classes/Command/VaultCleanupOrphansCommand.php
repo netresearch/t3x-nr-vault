@@ -12,16 +12,16 @@ namespace Netresearch\NrVault\Command;
 use Netresearch\NrVault\Domain\Dto\OrphanReference;
 use Netresearch\NrVault\Domain\Dto\SecretRecordLink;
 use Netresearch\NrVault\Exception\VaultException;
-use Netresearch\NrVault\Service\OrphanReferenceChecker;
+use Netresearch\NrVault\Service\OrphanReferenceCheckerInterface;
 use Netresearch\NrVault\Service\VaultServiceInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Logger\ConsoleLogger;
+use Symfony\Component\Console\Output\BufferedOutput;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
-use TYPO3\CMS\Core\Database\ConnectionPool;
 
 use function array_slice;
 use function count;
@@ -48,7 +48,7 @@ final class VaultCleanupOrphansCommand extends Command
 {
     public function __construct(
         private readonly VaultServiceInterface $vaultService,
-        private readonly ConnectionPool $connectionPool,
+        private readonly OrphanReferenceCheckerInterface $orphanReferenceChecker,
     ) {
         parent::__construct();
     }
@@ -168,11 +168,14 @@ final class VaultCleanupOrphansCommand extends Command
         $orphans            = [];
         $retentionCutoff    = $retentionDays > 0 ? time() - ($retentionDays * 86400) : PHP_INT_MAX;
         $effectiveBatchSize = max(1, $batchSize);
-        $checker            = new OrphanReferenceChecker($this->connectionPool, new ConsoleLogger($io));
+        // Warnings about kept secrets are printed after the progress bar,
+        // not into it.
+        $warnings = new BufferedOutput($io->getVerbosity(), $io->isDecorated());
+        $logger   = new ConsoleLogger($warnings);
 
         foreach (array_chunk($secrets, $effectiveBatchSize) as $batch) {
             foreach ($batch as $secret) {
-                $orphan = $this->classifyOrphan($checker, $secret, $retentionCutoff);
+                $orphan = $this->classifyOrphan($logger, $secret, $retentionCutoff);
                 if ($orphan !== null) {
                     $orphans[] = $orphan;
                 }
@@ -183,6 +186,7 @@ final class VaultCleanupOrphansCommand extends Command
 
         $progressBar->finish();
         $io->newLine(2);
+        $io->write($warnings->fetch());
 
         return $orphans;
     }
@@ -196,7 +200,7 @@ final class VaultCleanupOrphansCommand extends Command
      *
      * @return array{identifier: string, table: string, field: string, uid: int, created_at: int}|null
      */
-    private function classifyOrphan(OrphanReferenceChecker $checker, array $secret, int $retentionCutoff): ?array
+    private function classifyOrphan(ConsoleLogger $logger, array $secret, int $retentionCutoff): ?array
     {
         $identifier   = $secret['identifier'];
         $createdAtRaw = $secret['created_at'] ?? 0;
@@ -207,7 +211,7 @@ final class VaultCleanupOrphansCommand extends Command
             return null;
         }
 
-        if ($createdAt >= $retentionCutoff || !$checker->isOrphaned($reference, $identifier)) {
+        if ($createdAt >= $retentionCutoff || !$this->orphanReferenceChecker->isOrphaned($reference, $identifier, $logger)) {
             return null;
         }
 

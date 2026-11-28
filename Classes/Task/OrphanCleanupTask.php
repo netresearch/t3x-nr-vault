@@ -12,7 +12,7 @@ namespace Netresearch\NrVault\Task;
 use Netresearch\NrVault\Domain\Dto\OrphanReference;
 use Netresearch\NrVault\Domain\Dto\SecretRecordLink;
 use Netresearch\NrVault\Domain\Repository\SecretRepositoryInterface;
-use Netresearch\NrVault\Service\OrphanReferenceChecker;
+use Netresearch\NrVault\Service\OrphanReferenceCheckerInterface;
 use Netresearch\NrVault\Service\VaultServiceInterface;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
@@ -48,11 +48,19 @@ final class OrphanCleanupTask extends AbstractTask
     /** Only check secrets for this specific table (optional). */
     protected string $tableFilter = '';
 
+    /**
+     * @param ConnectionPool|null $connectionPool Unused; kept so that a task an
+     *                                            earlier version serialized
+     *                                            unserializes without a dynamic
+     *                                            property
+     */
     public function __construct(
+        // @phpstan-ignore property.onlyWritten (kept for tasks serialized by an earlier version)
         private readonly ?ConnectionPool $connectionPool = null,
         private readonly ?VaultServiceInterface $vaultService = null,
         private readonly ?LogManager $logManager = null,
         private readonly ?SecretRepositoryInterface $secretRepository = null,
+        private readonly ?OrphanReferenceCheckerInterface $orphanReferenceChecker = null,
     ) {
         parent::__construct();
     }
@@ -88,11 +96,10 @@ final class OrphanCleanupTask extends AbstractTask
 
     public function execute(): bool
     {
-        $vaultService   = $this->getVaultService();
-        $connectionPool = $this->getConnectionPool();
-        $repository     = $this->getSecretRepository();
-        $logger         = $this->getLogger();
-        $checker        = new OrphanReferenceChecker($connectionPool, $logger);
+        $vaultService = $this->getVaultService();
+        $repository   = $this->getSecretRepository();
+        $logger       = $this->getLogger();
+        $checker      = $this->getOrphanReferenceChecker();
 
         $logger->info('Starting vault orphan cleanup', [
             'retentionDays' => $this->retentionDays,
@@ -133,7 +140,7 @@ final class OrphanCleanupTask extends AbstractTask
 
                 // Only delete if the secret is older than the retention period
                 // AND the linked record is gone (see OrphanReferenceChecker).
-                if ($secret->getCrdate() >= $retentionCutoff || !$checker->isOrphaned($reference, $secret->getIdentifier())) {
+                if ($secret->getCrdate() >= $retentionCutoff || !$checker->isOrphaned($reference, $secret->getIdentifier(), $logger)) {
                     continue;
                 }
 
@@ -221,9 +228,9 @@ final class OrphanCleanupTask extends AbstractTask
         return $this->secretRepository ?? GeneralUtility::makeInstance(SecretRepositoryInterface::class);
     }
 
-    private function getConnectionPool(): ConnectionPool
+    private function getOrphanReferenceChecker(): OrphanReferenceCheckerInterface
     {
-        return $this->connectionPool ?? GeneralUtility::makeInstance(ConnectionPool::class);
+        return $this->orphanReferenceChecker ?? GeneralUtility::makeInstance(OrphanReferenceCheckerInterface::class);
     }
 
     private function getLogger(): LoggerInterface

@@ -14,6 +14,7 @@ use Netresearch\NrVault\Domain\Dto\SecretRecordLink;
 use Netresearch\NrVault\Hook\DataHandlerHook;
 use Netresearch\NrVault\Hook\FlexFormVaultHook;
 use Netresearch\NrVault\Service\OrphanReferenceChecker;
+use Netresearch\NrVault\Service\OrphanReferenceCheckerInterface;
 use Netresearch\NrVault\Service\VaultServiceInterface;
 use Netresearch\NrVault\Task\OrphanCleanupTask;
 use Netresearch\NrVault\Tests\Functional\AbstractVaultFunctionalTestCase;
@@ -109,7 +110,7 @@ final class SecretRecordLinkCleanupTest extends AbstractVaultFunctionalTestCase
 
         $tester = new CommandTester(new VaultCleanupOrphansCommand(
             $this->get(VaultServiceInterface::class),
-            $this->get(ConnectionPool::class),
+            $this->get(OrphanReferenceCheckerInterface::class),
         ));
         $tester->setInputs(['yes']);
         $tester->execute([]);
@@ -163,7 +164,7 @@ final class SecretRecordLinkCleanupTest extends AbstractVaultFunctionalTestCase
 
         $tester = new CommandTester(new VaultCleanupOrphansCommand(
             $this->get(VaultServiceInterface::class),
-            $this->get(ConnectionPool::class),
+            $this->get(OrphanReferenceCheckerInterface::class),
         ));
         $tester->setInputs(['yes']);
         $tester->execute([]);
@@ -202,7 +203,7 @@ final class SecretRecordLinkCleanupTest extends AbstractVaultFunctionalTestCase
             'metadata' => SecretRecordLink::forField(SecretRecordLink::SOURCE_TCA_FIELD, 'tx_no_such_table', 'api_key', 1),
         ]);
 
-        $tester = new CommandTester(new VaultCleanupOrphansCommand($vaultService, $this->get(ConnectionPool::class)));
+        $tester = new CommandTester(new VaultCleanupOrphansCommand($vaultService, $this->get(OrphanReferenceCheckerInterface::class)));
         $tester->setInputs(['yes']);
         $tester->execute([]);
 

@@ -9,13 +9,16 @@ declare(strict_types=1);
 
 namespace Netresearch\NrVault\Tests\Unit\Command;
 
+use Doctrine\DBAL\Exception\InvalidArgumentException as DbalInvalidArgumentException;
 use Doctrine\DBAL\Result;
 use Doctrine\DBAL\Schema\AbstractSchemaManager;
 use Doctrine\DBAL\Schema\Column;
 use Doctrine\DBAL\Types\Type;
 use Doctrine\DBAL\Types\Types;
 use Netresearch\NrVault\Command\VaultMigrateFieldCommand;
+use Netresearch\NrVault\Domain\Dto\SecretRecordLink;
 use Netresearch\NrVault\Exception\VaultException;
+use Netresearch\NrVault\Hook\RecordLinkFactoryInterface;
 use Netresearch\NrVault\Service\VaultServiceInterface;
 use Netresearch\NrVault\Tests\Unit\TestCase;
 use Netresearch\NrVault\Utility\IdentifierValidator;
@@ -51,6 +54,8 @@ final class VaultMigrateFieldCommandTest extends TestCase
 
     private ConnectionPool $connectionPool;
 
+    private RecordLinkFactoryInterface $recordLinkFactory;
+
     private CommandTester $commandTester;
 
     protected function setUp(): void
@@ -59,6 +64,9 @@ final class VaultMigrateFieldCommandTest extends TestCase
 
         $this->vaultService   = $this->createStub(VaultServiceInterface::class);
         $this->connectionPool = $this->createStub(ConnectionPool::class);
+        // Links the uid as given; the live-uid lookup is RecordLinkFactory's.
+        $this->recordLinkFactory = self::createStub(RecordLinkFactoryInterface::class);
+        $this->recordLinkFactory->method('forField')->willReturnCallback($this->linkAsGiven(...));
 
         $this->rebuildCommandTester();
     }
@@ -69,6 +77,7 @@ final class VaultMigrateFieldCommandTest extends TestCase
         $command = new VaultMigrateFieldCommand(
             $this->vaultService,
             $this->connectionPool,
+            $this->recordLinkFactory,
         );
 
         self::assertSame('vault:migrate-field', $command->getName());
@@ -567,6 +576,35 @@ final class VaultMigrateFieldCommandTest extends TestCase
     }
 
     /**
+     * The record link's live-uid lookup is a query. When it fails for one
+     * row, that row fails and the other rows are still migrated.
+     */
+    #[Test]
+    public function aRecordLinkLookupThatFailsFailsOnlyThatRow(): void
+    {
+        $vaultService = $this->useStrictVaultServiceMock();
+        $this->mockTableAndFieldExist('api_key');
+        $this->mockQueryReturnsRecords([
+            ['uid' => 1, 'api_key' => 'first'],
+            ['uid' => 2, 'api_key' => 'second'],
+            ['uid' => 3, 'api_key' => 'third'],
+        ]);
+        $this->recordLinkFactory = self::createStub(RecordLinkFactoryInterface::class);
+        $this->recordLinkFactory->method('forField')->willReturnCallback($this->linkOrFailForUidTwo(...));
+        $this->rebuildCommandTester();
+
+        $vaultService->expects(self::exactly(2))->method('store');
+
+        $this->commandTester->setInputs(['yes']);
+        $this->commandTester->execute([
+            'table' => 'tx_myext_settings',
+            'field' => 'api_key',
+        ]);
+
+        self::assertStringContainsString('UID 2: lookup failed', $this->commandTester->getDisplay());
+    }
+
+    /**
      * Doctrine/PDO sometimes returns integer columns as strings
      * (e.g. "1" instead of 1). The command must cope — UID should be coerced
      * to int before being passed to `$vaultService->store()` in metadata.
@@ -640,11 +678,36 @@ final class VaultMigrateFieldCommandTest extends TestCase
      * call {@see useStrictVaultServiceMock()} first, which swaps the double and
      * rebuilds the tester.
      */
+    /**
+     * @param array<string, mixed> $extra
+     *
+     * @return array<string, mixed>
+     */
+    private function linkAsGiven(string $source, string $table, string $field, int $uid, array $extra = []): array
+    {
+        return SecretRecordLink::forField($source, $table, $field, $uid, $extra);
+    }
+
+    /**
+     * @param array<string, mixed> $extra
+     *
+     * @return array<string, mixed>
+     */
+    private function linkOrFailForUidTwo(string $source, string $table, string $field, int $uid, array $extra = []): array
+    {
+        if ($uid === 2) {
+            throw new DbalInvalidArgumentException('lookup failed', 1795100301);
+        }
+
+        return $this->linkAsGiven($source, $table, $field, $uid, $extra);
+    }
+
     private function rebuildCommandTester(): void
     {
         $command = new VaultMigrateFieldCommand(
             $this->vaultService,
             $this->connectionPool,
+            $this->recordLinkFactory,
         );
 
         $application = new Application();

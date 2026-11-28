@@ -81,9 +81,9 @@ final class SecretTcaHook
      *    `VaultService` throws `SecretExpiredException`), so backdating it
      *    denies the secret to every consumer and zeroing it revives a
      *    deliberately retired one. Availability, not content.
-     *  - `metadata` is machine-consumed provenance: `OrphanCleanupTask`
-     *    reads table/field/uid straight out of it to decide whether a secret
-     *    is an orphan it should DELETE. Editor-writable text must never be
+     *  - `metadata` is machine-consumed provenance: both orphan cleanups
+     *    read its record link (`SecretRecordLink::referenceFrom()`) to decide
+     *    whether a secret is an orphan they should DELETE. Editor-writable text must never be
      *    able to nominate a secret for deletion.
      *  - `context` is the weakest member of the set and is included on
      *    inventory-integrity grounds rather than access-control ones: it

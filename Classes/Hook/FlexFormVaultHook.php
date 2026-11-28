@@ -87,7 +87,7 @@ final class FlexFormVaultHook
         private readonly FlashMessageService $flashMessageService,
         private readonly VaultFailureReporter $failureReporter,
         private readonly TranslationSharedSecretResolver $translationSharedSecretResolver,
-        private readonly ?RecordLinkFactory $recordLinkFactory = null,
+        private readonly RecordLinkFactoryInterface $recordLinkFactory,
     ) {}
 
     /**
@@ -717,7 +717,7 @@ final class FlexFormVaultHook
                         $newIdentifier,
                         $secretValue,
                         [
-                            'metadata' => $this->getRecordLinkFactory()->forFlexField(
+                            'metadata' => $this->recordLinkFactory->forFlexField(
                                 SecretRecordLink::SOURCE_FLEXFORM_RECORD_COPY,
                                 $table,
                                 $flexFieldName,
@@ -1297,7 +1297,7 @@ final class FlexFormVaultHook
                 }
             } elseif ($pending->isNew) {
                 $this->vaultService->store($pending->identifier, $pending->value, [
-                    'metadata' => $this->getRecordLinkFactory()->forFlexField(
+                    'metadata' => $this->recordLinkFactory->forFlexField(
                         SecretRecordLink::SOURCE_FLEXFORM_FIELD,
                         $table,
                         $pending->flexField,
@@ -1781,10 +1781,5 @@ final class FlexFormVaultHook
             1,
             'Vault error during delete for FlexForm field: ' . $userMessage,
         );
-    }
-
-    private function getRecordLinkFactory(): RecordLinkFactory
-    {
-        return $this->recordLinkFactory ?? new RecordLinkFactory($this->connectionPool, $this->tcaSchemaFactory);
     }
 }

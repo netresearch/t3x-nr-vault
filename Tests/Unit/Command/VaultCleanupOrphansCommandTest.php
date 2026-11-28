@@ -14,6 +14,7 @@ use Doctrine\DBAL\Schema\AbstractSchemaManager;
 use Netresearch\NrVault\Command\VaultCleanupOrphansCommand;
 use Netresearch\NrVault\Domain\Dto\SecretMetadata;
 use Netresearch\NrVault\Exception\VaultException;
+use Netresearch\NrVault\Service\OrphanReferenceChecker;
 use Netresearch\NrVault\Service\VaultServiceInterface;
 use Netresearch\NrVault\Tests\Unit\TestCase;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
@@ -35,20 +36,6 @@ use function sprintf;
 #[AllowMockObjectsWithoutExpectations]
 final class VaultCleanupOrphansCommandTest extends TestCase
 {
-    /**
-     * Columns the mocked schema reports, keyed like listTableColumns(): every
-     * field name the fixtures link to, so the checker's column check passes.
-     */
-    private const LINKED_COLUMNS = [
-        'api_key'         => null,
-        'k'               => null,
-        'key'             => null,
-        'secret'          => null,
-        'x'               => null,
-        'pi_flexform'     => null,
-        'settings.apikey' => null,
-    ];
-
     private const MSG_NO_TCA_SECRETS = 'No TCA-sourced secrets found';
 
     private const MSG_NO_ORPHANS = 'No orphaned secrets found';
@@ -74,7 +61,7 @@ final class VaultCleanupOrphansCommandTest extends TestCase
 
         $command = new VaultCleanupOrphansCommand(
             $this->vaultService,
-            $this->connectionPool,
+            new OrphanReferenceChecker($this->connectionPool),
         );
 
         $application = new Application();
@@ -88,7 +75,7 @@ final class VaultCleanupOrphansCommandTest extends TestCase
     {
         $command = new VaultCleanupOrphansCommand(
             $this->vaultService,
-            $this->connectionPool,
+            new OrphanReferenceChecker($this->connectionPool),
         );
 
         self::assertSame('vault:cleanup-orphans', $command->getName());
@@ -324,7 +311,7 @@ final class VaultCleanupOrphansCommandTest extends TestCase
     {
         $command = new VaultCleanupOrphansCommand(
             $this->vaultService,
-            $this->connectionPool,
+            new OrphanReferenceChecker($this->connectionPool),
         );
 
         self::assertSame('vault:cleanup-orphans', $command->getName());
@@ -335,7 +322,7 @@ final class VaultCleanupOrphansCommandTest extends TestCase
     {
         $command = new VaultCleanupOrphansCommand(
             $this->vaultService,
-            $this->connectionPool,
+            new OrphanReferenceChecker($this->connectionPool),
         );
 
         self::assertSame('Clean up orphaned vault secrets from deleted TCA records', $command->getDescription());
@@ -346,7 +333,7 @@ final class VaultCleanupOrphansCommandTest extends TestCase
     {
         $command = new VaultCleanupOrphansCommand(
             $this->vaultService,
-            $this->connectionPool,
+            new OrphanReferenceChecker($this->connectionPool),
         );
 
         $definition = $command->getDefinition();
@@ -359,7 +346,7 @@ final class VaultCleanupOrphansCommandTest extends TestCase
     {
         $command = new VaultCleanupOrphansCommand(
             $this->vaultService,
-            $this->connectionPool,
+            new OrphanReferenceChecker($this->connectionPool),
         );
 
         $definition = $command->getDefinition();
@@ -373,7 +360,7 @@ final class VaultCleanupOrphansCommandTest extends TestCase
     {
         $command = new VaultCleanupOrphansCommand(
             $this->vaultService,
-            $this->connectionPool,
+            new OrphanReferenceChecker($this->connectionPool),
         );
 
         $definition = $command->getDefinition();
@@ -558,7 +545,7 @@ final class VaultCleanupOrphansCommandTest extends TestCase
     }
 
     /**
-     * Kills Ternary mutation on `tcaSources = [...]` array membership check.
+     * Only the sources in SecretRecordLink::ORPHAN_CLEANUP_SOURCES are candidates.
      *
      * @return iterable<string, array{string, bool}>
      */
@@ -573,6 +560,38 @@ final class VaultCleanupOrphansCommandTest extends TestCase
         yield 'api' => ['api', false];
         yield 'empty string' => ['', false];
         yield 'unknown source' => ['some_unknown_src', false];
+    }
+
+    /**
+     * A kept secret's warning names the secret and the record it links, and it
+     * is printed after the progress bar instead of into it.
+     */
+    #[Test]
+    public function theWarningAboutAKeptSecretNamesItsRecordAfterTheProgressBar(): void
+    {
+        $this->vaultService->method('list')->willReturn([
+            $this->createSecretMetadata(
+                self::IDENTIFIER,
+                time() - 86400 * 30,
+                ['source' => 'tca_field', 'table' => 'tx_gone', 'field' => 'key', 'uid' => 5],
+            ),
+        ]);
+        $schemaManager = $this->createMock(AbstractSchemaManager::class);
+        $schemaManager->method('tablesExist')->willReturn(false);
+        $connection = $this->createMock(Connection::class);
+        $connection->method('createSchemaManager')->willReturn($schemaManager);
+        $this->connectionPool->method('getConnectionForTable')->willReturn($connection);
+
+        $this->commandTester->execute(['--dry-run' => true]);
+
+        $display = $this->commandTester->getDisplay();
+        $warning = 'Secret ' . self::IDENTIFIER . ' links tx_gone:5, an unknown table; keeping the secret';
+        self::assertStringContainsString($warning, $display);
+        self::assertGreaterThan(
+            (int) strrpos($display, '100%'),
+            (int) strpos($display, $warning),
+            'The warning follows the finished progress bar',
+        );
     }
 
     #[Test]
@@ -1177,7 +1196,6 @@ final class VaultCleanupOrphansCommandTest extends TestCase
     {
         $schemaManager = $this->createMock(AbstractSchemaManager::class);
         $schemaManager->method('tablesExist')->willReturn(true);
-        $schemaManager->method('listTableColumns')->willReturn(self::LINKED_COLUMNS);
 
         $connection = $this->createMock(Connection::class);
         $connection->method('createSchemaManager')->willReturn($schemaManager);
@@ -1212,7 +1230,6 @@ final class VaultCleanupOrphansCommandTest extends TestCase
     {
         $schemaManager = $this->createMock(AbstractSchemaManager::class);
         $schemaManager->method('tablesExist')->willReturn(true);
-        $schemaManager->method('listTableColumns')->willReturn(self::LINKED_COLUMNS);
 
         $connection = $this->createMock(Connection::class);
         $connection->method('createSchemaManager')->willReturn($schemaManager);

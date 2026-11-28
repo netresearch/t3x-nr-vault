@@ -77,6 +77,19 @@ final class SecretRecordLinkTest extends TestCase
         yield 'top-level keys of the old shape' => [['originalTable' => 't', 'originalColumn' => 'f', 'originalUid' => 1, 'source' => 'migration']];
     }
 
+    /**
+     * A link without `field` and `flexField` still names the record; the
+     * cleanup reads only table and uid.
+     */
+    #[Test]
+    public function aLinkWithoutFieldKeysNamesTheRecordWithAnEmptyField(): void
+    {
+        self::assertEquals(
+            new OrphanReference('tx_table', '', 9),
+            SecretRecordLink::referenceFrom(['source' => 'migration', 'table' => 'tx_table', 'uid' => 9]),
+        );
+    }
+
     #[Test]
     public function everyCleanupSourceIsACandidate(): void
     {
