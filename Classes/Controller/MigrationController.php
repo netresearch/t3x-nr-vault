@@ -594,20 +594,12 @@ final readonly class MigrationController
             return ['outcome' => self::ROW_SKIPPED, 'label' => $label];
         }
 
-        return ['outcome' => $this->storeRow($table, $column, $uid, $value, $identifier), 'label' => $label];
-    }
-
-    /**
-     * @return self::ROW_* the outcome
-     */
-    private function storeRow(string $table, string $column, int $uid, string $value, string $identifier): string
-    {
         try {
             // store() on an identifier that exists rotates that secret: its
             // value and record link would be replaced by this row's. Leave
             // the row and the secret alone.
             if ($this->identifierIsTaken($identifier)) {
-                return self::ROW_IDENTIFIER_TAKEN;
+                return ['outcome' => self::ROW_IDENTIFIER_TAKEN, 'label' => $label];
             }
 
             $this->vaultService->store($identifier, $value, [
@@ -623,9 +615,9 @@ final readonly class MigrationController
                 ->where($updateBuilder->expr()->eq('uid', $uid))
                 ->executeStatement();
 
-            return self::ROW_MIGRATED;
+            return ['outcome' => self::ROW_MIGRATED, 'label' => $label];
         } catch (Exception) {
-            return self::ROW_FAILED;
+            return ['outcome' => self::ROW_FAILED, 'label' => $label];
         }
     }
 
