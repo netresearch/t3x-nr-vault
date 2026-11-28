@@ -15,6 +15,7 @@ use Netresearch\NrVault\Domain\Repository\SecretRepositoryInterface;
 use Netresearch\NrVault\Service\OrphanReferenceCheckerInterface;
 use Netresearch\NrVault\Service\VaultServiceInterface;
 use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
 use Throwable;
 use TYPO3\CMS\Core\Database\ConnectionPool;
 use TYPO3\CMS\Core\Log\LogManager;
@@ -97,7 +98,8 @@ final class OrphanCleanupTask extends AbstractTask
     {
         $vaultService = $this->getVaultService();
         $repository   = $this->getSecretRepository();
-        $logger       = $this->getLogger();
+        $awareLogger  = $this->getLogger();
+        $logger       = $awareLogger ?? new NullLogger();
         $checker      = $this->getOrphanReferenceChecker();
 
         $logger->info('Starting vault orphan cleanup', [
@@ -139,7 +141,7 @@ final class OrphanCleanupTask extends AbstractTask
 
                 // Only delete if the secret is older than the retention period
                 // AND the linked record is gone (see OrphanReferenceChecker).
-                if ($secret->getCrdate() >= $retentionCutoff || !$checker->isOrphaned($reference, $secret->getIdentifier(), $logger)) {
+                if ($secret->getCrdate() >= $retentionCutoff || !$checker->isOrphaned($reference, $secret->getIdentifier(), $awareLogger)) {
                     continue;
                 }
 
@@ -232,12 +234,14 @@ final class OrphanCleanupTask extends AbstractTask
         return $this->orphanReferenceChecker ?? GeneralUtility::makeInstance(OrphanReferenceCheckerInterface::class);
     }
 
-    private function getLogger(): LoggerInterface
+    /**
+     * The injected LogManager's logger, else the one the scheduler sets on
+     * the LoggerAwareInterface task (TYPO3 13.4 in __wakeup(), 14.3 through
+     * makeInstance()). Null when neither is there: the orphan check then
+     * logs through its own logger instead of a NullLogger.
+     */
+    private function getLogger(): ?LoggerInterface
     {
-        // The scheduler builds the task without constructor arguments; the
-        // LogManager singleton is then the logger, so neither the task's nor
-        // the checker's warnings are swallowed.
-        return ($this->logManager ?? GeneralUtility::makeInstance(LogManager::class))
-            ->getLogger(self::class);
+        return $this->logManager?->getLogger(self::class) ?? $this->logger;
     }
 }

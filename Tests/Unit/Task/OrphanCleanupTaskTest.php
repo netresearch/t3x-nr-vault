@@ -1130,12 +1130,12 @@ final class OrphanCleanupTaskTest extends TestCase
     }
 
     /**
-     * The scheduler builds the task without constructor arguments. Its
-     * warnings, the checker's included, then go to the LogManager singleton,
-     * not into a NullLogger.
+     * The scheduler builds the task without constructor arguments and sets
+     * its LoggerAwareInterface logger. Its warnings, the checker's included,
+     * then go to that logger, not into a NullLogger.
      */
     #[Test]
-    public function aTaskBuiltWithoutALogManagerWarnsThroughTheSingleton(): void
+    public function aTaskBuiltWithoutALogManagerWarnsThroughItsAwareLogger(): void
     {
         $this->mockPage([
             $this->createSecret(
@@ -1152,6 +1152,39 @@ final class OrphanCleanupTaskTest extends TestCase
             ->with(self::stringContains('unknown table'), self::anything());
 
         $task = $this->createTask();
+        $task->setLogger($this->logger);
+        $task->setTaskParameters(['nr_vault_retention_days' => 0]);
+
+        self::assertTrue($task->execute());
+    }
+
+    /**
+     * A task with neither a LogManager nor an aware logger hands the orphan
+     * check no logger, so the check warns through its own logger instead of
+     * a NullLogger.
+     */
+    #[Test]
+    public function aTaskWithoutAnyLoggerLeavesTheWarningToTheChecker(): void
+    {
+        $this->mockPage([
+            $this->createSecret(
+                'crafted__reference__3',
+                time() - 86400 * 30,
+                ['source' => 'tca_field', 'table' => 'no_such_table', 'field' => 'x', 'uid' => 3],
+            ),
+        ]);
+        $this->mockUnknownTable();
+
+        $checkerLogger = $this->createMock(LoggerInterface::class);
+        $checkerLogger->expects($this->once())->method('warning')->with(self::stringContains('unknown table'), self::anything());
+
+        $task = new OrphanCleanupTask(
+            $this->connectionPool,
+            $this->vaultService,
+            null,
+            $this->secretRepository,
+            new OrphanReferenceChecker($this->connectionPool, $checkerLogger),
+        );
         $task->setTaskParameters(['nr_vault_retention_days' => 0]);
 
         self::assertTrue($task->execute());
