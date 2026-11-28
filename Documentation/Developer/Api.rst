@@ -586,8 +586,11 @@ The vault field hooks (TCA and FlexForm fields, record copies) and both
 migration paths write this link themselves. Inside a workspace the hooks link
 the live record, never the uid of a workspace version.
 Discarding a workspace version deletes a secret entered on that version once
-no row of the table holds the identifier any more; a version that shares the
-live record's secret leaves it alone.
+no row of the table that is not soft-deleted holds the identifier any more; a
+version that shares the live record's secret leaves it alone. Deleting a live
+record discards its versions and then soft-deletes it, so a secret the record
+shared only with its versions goes too. A discard outside a DataHandler command
+map (a direct ``deleteAction()`` call) keeps the secret.
 
 .. _api-example-retrieving:
 
