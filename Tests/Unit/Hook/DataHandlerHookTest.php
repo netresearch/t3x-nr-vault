@@ -1086,7 +1086,7 @@ final class DataHandlerHookTest extends TestCase
         $this->vaultService->method('delete')->willReturnCallback(
             static function (string $identifier) use ($deleted): void {
                 if ($identifier === self::EXISTING_UUID) {
-                    throw new RuntimeException('vault down', 1795100502);
+                    throw new VaultException('vault down', 1795100502);
                 }
 
                 $deleted->identifiers[] = $identifier;
