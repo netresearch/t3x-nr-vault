@@ -125,6 +125,37 @@ final class WorkspaceDiscardVaultSecretTest extends AbstractVaultFunctionalTestC
     }
 
     /**
+     * Deleting a live record discards its versions first and then soft-deletes
+     * it. A secret the record shared only with a discarded version is held by
+     * nothing that is not deleted, so it goes.
+     */
+    #[Test]
+    public function deletingTheLiveRecordDeletesTheSecretItSharedWithItsVersion(): void
+    {
+        $actionService = new ActionService();
+        $vaultService  = $this->get(VaultServiceInterface::class);
+
+        $created     = $actionService->createNewRecord(self::TABLE, 1, ['title' => 'Live record', 'api_key' => 'shared-' . bin2hex(random_bytes(8))]);
+        $createdUids = $created[self::TABLE] ?? null;
+        self::assertIsArray($createdUids);
+        $liveUid = $createdUids[0] ?? null;
+        self::assertIsInt($liveUid);
+        $identifier = $this->fieldOf($liveUid);
+
+        $GLOBALS['BE_USER']->setWorkspace(self::WORKSPACE);
+        $actionService->modifyRecord(self::TABLE, $liveUid, ['title' => 'Workspace record']);
+        $versionUid = $this->versionUidOf($liveUid);
+        self::assertSame($identifier, $this->fieldOf($versionUid), 'The version shares the live identifier');
+
+        $GLOBALS['BE_USER']->setWorkspace(0);
+        $actionService->deleteRecord(self::TABLE, $liveUid);
+
+        self::assertFalse($this->rowExists($versionUid), 'Deleting the live record must have discarded its version');
+        self::assertTrue($this->rowExists($liveUid), 'The live record is only soft-deleted');
+        self::assertFalse($vaultService->exists($identifier), 'No record that is not deleted holds the secret any more');
+    }
+
+    /**
      * A live record without a secret, and its workspace version.
      *
      * @return array{int, int} live uid, version uid

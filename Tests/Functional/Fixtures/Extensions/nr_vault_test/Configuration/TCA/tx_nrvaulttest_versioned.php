@@ -23,6 +23,7 @@ return [
         'label'        => 'title',
         'crdate'       => 'crdate',
         'tstamp'       => 'tstamp',
+        'delete'       => 'deleted',
         'versioningWS' => true,
         'rootLevel'    => -1,
     ],

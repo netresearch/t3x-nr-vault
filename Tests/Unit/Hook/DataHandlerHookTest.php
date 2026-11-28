@@ -34,6 +34,7 @@ use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 use ReflectionClass;
 use RuntimeException;
+use stdClass;
 use Stringable;
 use Throwable;
 use TYPO3\CMS\Core\Authentication\BackendUserAuthentication;
@@ -63,6 +64,12 @@ final class DataHandlerHookTest extends TestCase
 
     private const THIRD_UUID = '01937b6e-4b6c-7abc-8def-0123456789ad';
 
+    /** A workspace version row of tx_test:7 that holds EXISTING_UUID. */
+    private const VERSION_ROW = ['uid' => 7, 't3ver_wsid' => 1, 'api_key' => self::EXISTING_UUID];
+
+    /** The live row tx_test:7. */
+    private const LIVE_ROW = ['uid' => 7, 't3ver_wsid' => 0, 'api_key' => self::EXISTING_UUID];
+
     private const RETRIEVE_FAILED = 'Retrieve failed';
 
     private const TEST_TITLE = 'Test Title';
@@ -85,9 +92,17 @@ final class DataHandlerHookTest extends TestCase
 
     private LoggerInterface&MockObject $failureLogger;
 
+    /** @var array{BE_USER: mixed, TCA: mixed} */
+    private array $savedGlobals;
+
     protected function setUp(): void
     {
         parent::setUp();
+
+        $this->savedGlobals = [
+            'BE_USER' => $GLOBALS['BE_USER'] ?? null,
+            'TCA'     => $GLOBALS['TCA'] ?? null,
+        ];
 
         $this->connectionPool      = $this->createMock(ConnectionPool::class);
         $this->tcaSchemaFactory    = $this->createMock(TcaSchemaFactory::class);
@@ -102,6 +117,19 @@ final class DataHandlerHookTest extends TestCase
         $this->failureLogger = $this->createMock(LoggerInterface::class);
 
         $this->subject = $this->hookWith(new RecordLinkFactory($this->connectionPool, $this->tcaSchemaFactory));
+    }
+
+    protected function tearDown(): void
+    {
+        foreach ($this->savedGlobals as $name => $value) {
+            if ($value === null) {
+                unset($GLOBALS[$name]);
+            } else {
+                $GLOBALS[$name] = $value;
+            }
+        }
+
+        parent::tearDown();
     }
 
     #[Test]
@@ -856,8 +884,7 @@ final class DataHandlerHookTest extends TestCase
         $this->mockDiscard(holders: 0);
         $this->vaultService->expects(self::once())->method('delete')->with(self::EXISTING_UUID, 'Workspace version discarded');
 
-        $this->subject->processCmdmap_discardAction('tx_test', 7, ['uid' => 7, 't3ver_wsid' => 1, 'api_key' => self::EXISTING_UUID]);
-        $this->subject->processCmdmap_postProcess('version', 'tx_test', 7, ['action' => 'clearWSID'], $this->dataHandler, false);
+        $this->discardInCommand(self::VERSION_ROW);
     }
 
     /**
@@ -870,8 +897,7 @@ final class DataHandlerHookTest extends TestCase
         $this->mockDiscard(holders: 1);
         $this->vaultService->expects(self::never())->method('delete');
 
-        $this->subject->processCmdmap_discardAction('tx_test', 7, ['uid' => 7, 't3ver_wsid' => 1, 'api_key' => self::EXISTING_UUID]);
-        $this->subject->processCmdmap_postProcess('version', 'tx_test', 7, ['action' => 'clearWSID'], $this->dataHandler, false);
+        $this->discardInCommand(self::VERSION_ROW);
     }
 
     /**
@@ -883,53 +909,102 @@ final class DataHandlerHookTest extends TestCase
         $this->mockDiscard(holders: false);
         $this->vaultService->expects(self::never())->method('delete');
 
-        $this->subject->processCmdmap_discardAction('tx_test', 7, ['uid' => 7, 't3ver_wsid' => 1, 'api_key' => self::EXISTING_UUID]);
-        $this->subject->processCmdmap_postProcess('version', 'tx_test', 7, ['action' => 'clearWSID'], $this->dataHandler, false);
+        $this->discardInCommand(self::VERSION_ROW);
     }
 
     /**
      * Core passes the live row when asked to discard by a live uid and then
-     * discards the version of the current workspace: the hook looks it up.
+     * discards the version in the workspace of the DataHandler's own user,
+     * not of $GLOBALS['BE_USER']: the hook looks the version up the same way.
      */
     #[Test]
-    public function aDiscardByLiveUidCollectsTheWorkspaceVersion(): void
+    public function aDiscardByLiveUidLooksUpTheVersionInTheDataHandlersWorkspace(): void
     {
         $this->mockDiscard(holders: 0, version: ['uid' => 8, 't3ver_wsid' => 1, 'api_key' => self::SECOND_UUID]);
-        $backendUser            = $this->createMock(BackendUserAuthentication::class);
-        $backendUser->workspace = 1;
-        $GLOBALS['BE_USER']     = $backendUser;
+        $GLOBALS['BE_USER'] = $this->backendUserIn(0);
         $this->vaultService->expects(self::once())->method('delete')->with(self::SECOND_UUID, self::anything());
 
-        $this->subject->processCmdmap_discardAction('tx_test', 7, ['uid' => 7, 't3ver_wsid' => 0, 'api_key' => self::EXISTING_UUID]);
-        $this->subject->processCmdmap_postProcess('version', 'tx_test', 7, ['action' => 'clearWSID'], $this->dataHandler, false);
-
-        unset($GLOBALS['BE_USER']);
+        $this->discardInCommand(self::LIVE_ROW, workspace: 1);
     }
 
     #[Test]
     public function aDiscardOfALiveRowWithoutAWorkspaceVersionCollectsNothing(): void
     {
         $this->mockDiscard(holders: 0);
-        $backendUser            = $this->createMock(BackendUserAuthentication::class);
-        $backendUser->workspace = 1;
-        $GLOBALS['BE_USER']     = $backendUser;
         $this->vaultService->expects(self::never())->method('delete');
 
-        $this->subject->processCmdmap_discardAction('tx_test', 7, ['uid' => 7, 't3ver_wsid' => 0, 'api_key' => self::EXISTING_UUID]);
-        $this->subject->processCmdmap_postProcess('version', 'tx_test', 7, ['action' => 'clearWSID'], $this->dataHandler, false);
-
-        unset($GLOBALS['BE_USER']);
+        $this->discardInCommand(self::LIVE_ROW, workspace: 1);
     }
 
     #[Test]
     public function aDiscardOfALiveRowInTheLiveWorkspaceCollectsNothing(): void
     {
         $this->mockDiscard(holders: 0, version: ['uid' => 8, 't3ver_wsid' => 1, 'api_key' => self::SECOND_UUID]);
-        unset($GLOBALS['BE_USER']);
+        $GLOBALS['BE_USER'] = $this->backendUserIn(1);
         $this->vaultService->expects(self::never())->method('delete');
 
-        $this->subject->processCmdmap_discardAction('tx_test', 7, ['uid' => 7, 't3ver_wsid' => 0, 'api_key' => self::EXISTING_UUID]);
+        $this->discardInCommand(self::LIVE_ROW, workspace: 0);
+    }
+
+    /**
+     * Core calls the discard hook before it checks that the table supports
+     * workspaces. A table without `versioningWS` has no t3ver_* columns, so
+     * the hook must not query them.
+     */
+    #[Test]
+    public function aDiscardOnATableWithoutWorkspaceSupportQueriesNothing(): void
+    {
+        $this->mockDiscard(holders: 0);
+        unset($GLOBALS['TCA']['tx_test']['ctrl']['versioningWS']);
+        $GLOBALS['BE_USER'] = $this->backendUserIn(1);
+        $this->connectionPool->expects(self::never())->method('getQueryBuilderForTable');
+        $this->vaultService->expects(self::never())->method('delete');
+
+        $this->discardInCommand(self::LIVE_ROW, workspace: 1);
+    }
+
+    /**
+     * A discard outside a DataHandler command (a direct deleteAction() call)
+     * is not collected, so a later command does not delete its secret.
+     */
+    #[Test]
+    public function aDiscardOutsideACommandIsNotSettledByALaterCommand(): void
+    {
+        $this->mockDiscard(holders: 0);
+        $this->vaultService->expects(self::never())->method('delete');
+
+        $this->subject->processCmdmap_discardAction('tx_test', 7, self::VERSION_ROW);
+        $this->subject->processCmdmap_preProcess('version', 'tx_test', 9, ['action' => 'clearWSID'], $this->dataHandler, false);
+        $this->subject->processCmdmap_postProcess('version', 'tx_test', 9, ['action' => 'clearWSID'], $this->dataHandler, false);
+    }
+
+    /**
+     * A nested DataHandler that finishes its own command must not settle the
+     * outer command's discard before core is done with it.
+     */
+    #[Test]
+    public function aNestedDataHandlerDoesNotSettleTheOuterDiscard(): void
+    {
+        $this->mockDiscard(holders: 0);
+        $deletes        = new stdClass();
+        $deletes->count = 0;
+        $this->vaultService->method('delete')->willReturnCallback(static function () use ($deletes): void {
+            ++$deletes->count;
+        });
+        $this->dataHandler->BE_USER = $this->backendUserIn(1);
+        $nested                     = $this->createMock(DataHandler::class);
+        $nested->BE_USER            = $this->backendUserIn(1);
+
+        $this->subject->processCmdmap_preProcess('version', 'tx_test', 7, ['action' => 'clearWSID'], $this->dataHandler, false);
+        $this->subject->processCmdmap_discardAction('tx_test', 7, self::VERSION_ROW);
+        $this->subject->processCmdmap_preProcess('move', 'tx_test', 3, 1, $nested, false);
+        $this->subject->processCmdmap_postProcess('move', 'tx_test', 3, 1, $nested, false);
+
+        self::assertSame(0, $deletes->count, 'The nested command must leave the outer discard alone');
+
         $this->subject->processCmdmap_postProcess('version', 'tx_test', 7, ['action' => 'clearWSID'], $this->dataHandler, false);
+
+        self::assertSame(1, $deletes->count, 'The outer command settles its own discard');
     }
 
     /**
@@ -944,8 +1019,7 @@ final class DataHandlerHookTest extends TestCase
         $this->dataHandler->expects(self::once())->method('log')
             ->with('tx_test', 7, 3, null, 1, self::stringContains('Vault error after discarding the workspace version, field "api_key"'));
 
-        $this->subject->processCmdmap_discardAction('tx_test', 7, ['uid' => 7, 't3ver_wsid' => 1, 'api_key' => self::EXISTING_UUID]);
-        $this->subject->processCmdmap_postProcess('version', 'tx_test', 7, ['action' => 'clearWSID'], $this->dataHandler, false);
+        $this->discardInCommand(self::VERSION_ROW);
     }
 
     /**
@@ -959,8 +1033,7 @@ final class DataHandlerHookTest extends TestCase
         $this->failureLogger->expects(self::never())->method('error');
         $this->dataHandler->expects(self::never())->method('log');
 
-        $this->subject->processCmdmap_discardAction('tx_test', 7, ['uid' => 7, 't3ver_wsid' => 1, 'api_key' => self::EXISTING_UUID]);
-        $this->subject->processCmdmap_postProcess('version', 'tx_test', 7, ['action' => 'clearWSID'], $this->dataHandler, false);
+        $this->discardInCommand(self::VERSION_ROW);
     }
 
     #[Test]
@@ -2577,8 +2650,9 @@ final class DataHandlerHookTest extends TestCase
     }
 
     /**
-     * A vault field on tx_test, the holder count a lookup of the identifier
-     * returns, and the workspace version a live-uid lookup returns.
+     * A workspace-aware tx_test with a vault field, the holder count a lookup
+     * of the identifier returns, and the workspace version a live-uid lookup
+     * returns.
      *
      * @param array<string, mixed>|null $version
      */
@@ -2587,6 +2661,7 @@ final class DataHandlerHookTest extends TestCase
         $this->mockTcaSchemaForTable('tx_test', [
             'api_key' => ['type' => 'input', 'renderType' => 'vaultSecret'],
         ]);
+        $GLOBALS['TCA']['tx_test']['ctrl']['versioningWS'] = true;
 
         $result = $this->createMock(Result::class);
         $result->method('fetchOne')->willReturn($holders);
@@ -2597,8 +2672,33 @@ final class DataHandlerHookTest extends TestCase
         $queryBuilder->method('select')->willReturnSelf();
         $queryBuilder->method('from')->willReturnSelf();
         $queryBuilder->method('where')->willReturnSelf();
+        $queryBuilder->method('andWhere')->willReturnSelf();
         $queryBuilder->method('executeQuery')->willReturn($result);
 
         $this->connectionPool->method('getQueryBuilderForTable')->willReturn($queryBuilder);
+    }
+
+    /**
+     * Discard tx_test:7 inside a 'version' command of the DataHandler, whose
+     * user works in $workspace.
+     *
+     * @param array<string, mixed> $record
+     */
+    private function discardInCommand(array $record, int $workspace = 1): void
+    {
+        $this->dataHandler->BE_USER = $this->backendUserIn($workspace);
+        $command                    = ['action' => 'clearWSID'];
+
+        $this->subject->processCmdmap_preProcess('version', 'tx_test', 7, $command, $this->dataHandler, false);
+        $this->subject->processCmdmap_discardAction('tx_test', 7, $record);
+        $this->subject->processCmdmap_postProcess('version', 'tx_test', 7, $command, $this->dataHandler, false);
+    }
+
+    private function backendUserIn(int $workspace): BackendUserAuthentication&MockObject
+    {
+        $backendUser            = $this->createMock(BackendUserAuthentication::class);
+        $backendUser->workspace = $workspace;
+
+        return $backendUser;
     }
 }
