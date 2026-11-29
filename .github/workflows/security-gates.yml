@@ -173,8 +173,12 @@ jobs:
             echo "::error title=Infection ran no mutant::Infection wrote no report, so no score was measured. The output of the step above says why."
             exit 1
           fi
-          counts=$(jq -r '[.stats.killedCount, (.killed | length), ([.killed[] | select(.processOutput | test("No tests executed"))] | length)] | @tsv' "$INFECTION_JSON")
-          read -r killed listed empty <<<"$counts"
+          counts=$(jq -r '[.stats.totalMutantsCount, .stats.killedCount, (.killed | length), ([.killed[] | select(.processOutput | test("No tests executed"))] | length)] | @tsv' "$INFECTION_JSON")
+          read -r total killed listed empty <<<"$counts"
+          if [ "$total" -eq 0 ]; then
+            echo "::error title=Infection ran no mutant::Infection generated no mutant, so no score was measured. Check the source directories of the Infection configuration."
+            exit 1
+          fi
           if [ "$listed" -ne "$killed" ]; then
             echo "::error title=Infection report incomplete::The report counts ${killed} killed mutants but lists ${listed}, so their test runs cannot be checked."
             exit 1
