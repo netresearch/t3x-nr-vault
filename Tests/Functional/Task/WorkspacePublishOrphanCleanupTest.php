@@ -74,12 +74,14 @@ final class WorkspacePublishOrphanCleanupTest extends AbstractVaultFunctionalTes
      */
     protected function tearDown(): void
     {
-        self::assertTrue(
-            $this->get(AuditLogServiceInterface::class)->verifyHashChain()->isValid(),
-            'The audit chain must verify after the scenario',
-        );
-
-        parent::tearDown();
+        try {
+            self::assertTrue(
+                $this->get(AuditLogServiceInterface::class)->verifyHashChain()->isValid(),
+                'The audit chain must verify after the scenario',
+            );
+        } finally {
+            parent::tearDown();
+        }
     }
 
     #[Test]

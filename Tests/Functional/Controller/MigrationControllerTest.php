@@ -11,6 +11,7 @@ namespace Netresearch\NrVault\Tests\Functional\Controller;
 
 use Doctrine\DBAL\Schema\Table;
 use Doctrine\DBAL\Types\Types;
+use Netresearch\NrVault\Audit\AuditLogServiceInterface;
 use Netresearch\NrVault\Controller\MigrationController;
 use Netresearch\NrVault\Domain\Dto\MigrationResult;
 use Netresearch\NrVault\Service\SecretDetectionServiceInterface;
@@ -35,20 +36,40 @@ final class MigrationControllerTest extends AbstractVaultFunctionalTestCase
 
     private const FIXTURE_COLUMN = 'secret_value';
 
+    private const SECOND_COLUMN = 'second_secret';
+
+    private const CLEANUP_REASON = 'test cleanup';
+
     protected ?string $backendUserFixture = __DIR__ . '/../Hook/Fixtures/be_users.csv';
 
+    /**
+     * The migrations write audit entries (store, retrieve, delete); the HMAC
+     * chain must still verify afterwards (Tests/AGENTS.md). The fixture table
+     * and the parent cleanup run even when it does not.
+     */
     protected function tearDown(): void
     {
-        if (isset($GLOBALS['TYPO3_CONF_VARS'])) {
-            $schemaManager = $this->get(ConnectionPool::class)
-                ->getConnectionForTable(self::FIXTURE_TABLE)
-                ->createSchemaManager();
-            if ($schemaManager->tablesExist([self::FIXTURE_TABLE])) {
-                $schemaManager->dropTable(self::FIXTURE_TABLE);
+        try {
+            if (isset($GLOBALS['TYPO3_CONF_VARS'])) {
+                self::assertTrue(
+                    $this->get(AuditLogServiceInterface::class)->verifyHashChain()->isValid(),
+                    'The audit chain must verify after the scenario',
+                );
+            }
+        } finally {
+            try {
+                if (isset($GLOBALS['TYPO3_CONF_VARS'])) {
+                    $schemaManager = $this->get(ConnectionPool::class)
+                        ->getConnectionForTable(self::FIXTURE_TABLE)
+                        ->createSchemaManager();
+                    if ($schemaManager->tablesExist([self::FIXTURE_TABLE])) {
+                        $schemaManager->dropTable(self::FIXTURE_TABLE);
+                    }
+                }
+            } finally {
+                parent::tearDown();
             }
         }
-
-        parent::tearDown();
     }
 
     #[Test]
@@ -157,7 +178,7 @@ final class MigrationControllerTest extends AbstractVaultFunctionalTestCase
             json_decode($metadataJson, true),
         );
 
-        $vaultService->delete($expectedIdentifier, 'test cleanup');
+        $vaultService->delete($expectedIdentifier, self::CLEANUP_REASON);
     }
 
     /**
@@ -235,7 +256,70 @@ final class MigrationControllerTest extends AbstractVaultFunctionalTestCase
         self::assertSame(1, $result->migrated, 'Expected the one row to be migrated: ' . ($result->error ?? ''));
         $vaultService = $this->get(VaultServiceInterface::class);
         self::assertSame('only-plaintext', $vaultService->retrieve('single_api_key'));
-        $vaultService->delete('single_api_key', 'test cleanup');
+        $vaultService->delete('single_api_key', self::CLEANUP_REASON);
+    }
+
+    /**
+     * Two columns migrated with the same `{uid}` pattern give their row the
+     * same identifier. store() on that identifier would rotate the first
+     * secret: its value and record link would become the second column's.
+     * The second column's row fails instead, names the identifier, and keeps
+     * its plaintext; the first secret keeps its value and link.
+     */
+    #[Test]
+    public function migrateColumnRefusesAnIdentifierAnotherColumnAlreadyHolds(): void
+    {
+        $this->createMigrationFixtureTable();
+        $connectionPool = $this->get(ConnectionPool::class);
+        $connection     = $connectionPool->getConnectionForTable(self::FIXTURE_TABLE);
+        $connection->insert(self::FIXTURE_TABLE, [self::FIXTURE_COLUMN => 'first-column-secret', self::SECOND_COLUMN => 'second-column-secret']);
+
+        $uid = (int) $connection->lastInsertId();
+
+        $first  = $this->invokeMigrateColumn(self::FIXTURE_TABLE, self::FIXTURE_COLUMN, 'collide_{uid}');
+        $second = $this->invokeMigrateColumn(self::FIXTURE_TABLE, self::SECOND_COLUMN, 'collide_{uid}');
+
+        self::assertSame(1, $first->migrated, 'The first column migrates: ' . ($first->error ?? ''));
+        self::assertSame(0, $second->migrated, 'The second column must not reuse the identifier');
+        self::assertSame(1, $second->failed);
+        self::assertStringContainsString('collide_' . $uid, (string) $second->error);
+
+        $row = $connection->select([self::FIXTURE_COLUMN, self::SECOND_COLUMN], self::FIXTURE_TABLE, ['uid' => $uid])->fetchAssociative();
+        self::assertSame(['collide_' . $uid, 'second-column-secret'], [$row[self::FIXTURE_COLUMN] ?? null, $row[self::SECOND_COLUMN] ?? null]);
+
+        $vaultService = $this->get(VaultServiceInterface::class);
+        self::assertSame('first-column-secret', $vaultService->retrieve('collide_' . $uid), 'The first secret keeps its value');
+        $metadataJson = $connectionPool->getConnectionForTable('tx_nrvault_secret')
+            ->select(['metadata'], 'tx_nrvault_secret', ['identifier' => 'collide_' . $uid])
+            ->fetchOne();
+        self::assertIsString($metadataJson);
+        self::assertSame(
+            ['source' => 'migration', 'table' => self::FIXTURE_TABLE, 'field' => self::FIXTURE_COLUMN, 'uid' => $uid],
+            json_decode($metadataJson, true),
+            'The first secret keeps its record link',
+        );
+
+        $vaultService->delete('collide_' . $uid, self::CLEANUP_REASON);
+    }
+
+    /**
+     * A row that already holds a vault identifier is skipped: nothing is
+     * stored and the column stays as it is.
+     */
+    #[Test]
+    public function migrateColumnSkipsARowThatAlreadyHoldsAnIdentifier(): void
+    {
+        $this->createMigrationFixtureTable();
+        $connection = $this->get(ConnectionPool::class)->getConnectionForTable(self::FIXTURE_TABLE);
+        $existing   = IdentifierValidator::generateUuid();
+        $connection->insert(self::FIXTURE_TABLE, [self::FIXTURE_COLUMN => $existing]);
+        $uid = (int) $connection->lastInsertId();
+
+        $result = $this->invokeMigrateColumn(self::FIXTURE_TABLE, self::FIXTURE_COLUMN, 'skip_{uid}');
+
+        self::assertSame([0, 1, 0], [$result->migrated, $result->skipped, $result->failed]);
+        self::assertFalse($this->get(VaultServiceInterface::class)->exists('skip_' . $uid), 'Nothing may be stored');
+        self::assertSame($existing, $connection->select([self::FIXTURE_COLUMN], self::FIXTURE_TABLE, ['uid' => $uid])->fetchOne());
     }
 
     /**
@@ -273,6 +357,7 @@ final class MigrationControllerTest extends AbstractVaultFunctionalTestCase
         $table = new Table(self::FIXTURE_TABLE);
         $table->addColumn('uid', Types::INTEGER, ['autoincrement' => true, 'unsigned' => true]);
         $table->addColumn(self::FIXTURE_COLUMN, Types::TEXT, ['notnull' => false]);
+        $table->addColumn(self::SECOND_COLUMN, Types::TEXT, ['notnull' => false]);
         $table->setPrimaryKey(['uid']);
 
         $schemaManager->createTable($table);

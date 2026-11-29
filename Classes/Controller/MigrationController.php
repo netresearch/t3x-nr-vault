@@ -15,6 +15,8 @@ use Doctrine\DBAL\Schema\Table;
 use Exception;
 use Netresearch\NrVault\Domain\Dto\MigrationResult;
 use Netresearch\NrVault\Domain\Dto\SecretRecordLink;
+use Netresearch\NrVault\Exception\AccessDeniedException;
+use Netresearch\NrVault\Exception\SecretNotFoundException;
 use Netresearch\NrVault\Hook\RecordLinkFactoryInterface;
 use Netresearch\NrVault\Security\VaultPermission;
 use Netresearch\NrVault\Service\SecretDetectionService;
@@ -38,6 +40,7 @@ use TYPO3\CMS\Core\Page\PageRenderer;
 use TYPO3\CMS\Core\Type\ContextualFeedbackSeverity;
 
 use function assert;
+use function implode;
 use function in_array;
 use function is_array;
 use function is_bool;
@@ -61,6 +64,14 @@ use function str_contains;
 final readonly class MigrationController
 {
     private const MODULE_NAME = 'admin_vault_migration';
+
+    private const ROW_MIGRATED = 'migrated';
+
+    private const ROW_FAILED = 'failed';
+
+    private const ROW_SKIPPED = 'skipped';
+
+    private const ROW_IDENTIFIER_TAKEN = 'identifier_taken';
 
     /**
      * Allowed actions for this controller.
@@ -481,32 +492,13 @@ final readonly class MigrationController
         string $column,
         string $identifierPattern,
     ): MigrationResult {
-        $migrated = 0;
-        $failed   = 0;
-        $skipped  = 0;
+        $outcomes   = [self::ROW_MIGRATED => 0, self::ROW_SKIPPED => 0, self::ROW_FAILED => 0, self::ROW_IDENTIFIER_TAKEN => 0];
+        $collisions = [];
 
         // Validate table and column names against database schema to prevent SQL injection
-        try {
-            $schemaManager = $this->connectionPool
-                ->getConnectionByName(ConnectionPool::DEFAULT_CONNECTION_NAME)
-                ->createSchemaManager();
-            $tableNames = array_map(
-                static fn (Table $t): string => $t->getName(), /** @phpstan-ignore method.internalClass, method.deprecated (getObjectName() needs doctrine/dbal 4.3; TYPO3 13.4.0 allows 4.2) */
-                $schemaManager->listTables(),
-            );
-            if (!in_array($table, $tableNames, true)) {
-                return MigrationResult::error($table, $column, 'Invalid table name');
-            }
-
-            $columns = array_map(
-                static fn (Column $col): string => $col->getName(), /** @phpstan-ignore method.internalClass, method.deprecated (getObjectName() needs doctrine/dbal 4.3; TYPO3 13.4.0 allows 4.2) */
-                $schemaManager->listTableColumns($table),
-            );
-            if (!in_array($column, $columns, true)) {
-                return MigrationResult::error($table, $column, 'Invalid column name');
-            }
-        } catch (DbalException $e) {
-            return MigrationResult::error($table, $column, 'Schema validation failed');
+        $schemaError = $this->schemaError($table, $column);
+        if ($schemaError !== null) {
+            return MigrationResult::error($table, $column, $schemaError);
         }
 
         try {
@@ -530,48 +522,122 @@ final readonly class MigrationController
             }
 
             foreach ($rows as $row) {
-                $uidVal   = $row['uid'] ?? 0;
-                $uid      = is_numeric($uidVal) ? (int) $uidVal : 0;
-                $valueVal = $row[$column] ?? '';
-                $value    = is_string($valueVal) ? $valueVal : '';
+                ['outcome' => $outcome, 'label' => $label] = $this->migrateRow($table, $column, $identifierPattern, $row);
+                ++$outcomes[$outcome];
 
-                // Skip if already looks like a vault identifier
-                if (IdentifierValidator::looksLikeVaultIdentifier($value)) {
-                    ++$skipped;
-                    continue;
-                }
-
-                // Generate identifier from pattern
-                $identifier = str_replace('{uid}', (string) $uid, $identifierPattern);
-
-                try {
-                    // Store in vault
-                    $this->vaultService->store($identifier, $value, [
-                        // A workspace version is linked through its live uid.
-                        'metadata' => $this->recordLinkFactory->forField(SecretRecordLink::SOURCE_MIGRATION, $table, $column, $uid),
-                    ]);
-
-                    // Update database with vault identifier
-                    $updateBuilder = $this->connectionPool->getQueryBuilderForTable($table);
-                    $updateBuilder
-                        ->update($table)
-                        ->set($column, $identifier)
-                        ->where($updateBuilder->expr()->eq('uid', $uid))
-                        ->executeStatement();
-
-                    ++$migrated;
-
-                    // Clear original if requested (update already done above with identifier)
-                    // The column now contains the vault identifier, not the original value
-                } catch (Exception) {
-                    ++$failed;
+                if ($outcome === self::ROW_IDENTIFIER_TAKEN) {
+                    $collisions[] = $label;
                 }
             }
         } catch (DbalException $e) {
             return MigrationResult::error($table, $column, $e->getMessage());
         }
 
-        return MigrationResult::withFailures($table, $column, $migrated, $failed, $skipped);
+        return new MigrationResult(
+            table: $table,
+            column: $column,
+            migrated: $outcomes[self::ROW_MIGRATED],
+            failed: $outcomes[self::ROW_FAILED] + $outcomes[self::ROW_IDENTIFIER_TAKEN],
+            skipped: $outcomes[self::ROW_SKIPPED],
+            error: $collisions === [] ? null : 'Identifier already in use, row left unchanged: ' . implode(', ', $collisions),
+        );
+    }
+
+    /**
+     * Why the table or column cannot be migrated, or null when both exist in
+     * the database schema.
+     */
+    private function schemaError(string $table, string $column): ?string
+    {
+        try {
+            $schemaManager = $this->connectionPool
+                ->getConnectionByName(ConnectionPool::DEFAULT_CONNECTION_NAME)
+                ->createSchemaManager();
+            $tableNames = array_map(
+                static fn (Table $t): string => $t->getName(), /** @phpstan-ignore method.internalClass, method.deprecated (getObjectName() needs doctrine/dbal 4.3; TYPO3 13.4.0 allows 4.2) */
+                $schemaManager->listTables(),
+            );
+            if (!in_array($table, $tableNames, true)) {
+                return 'Invalid table name';
+            }
+
+            $columns = array_map(
+                static fn (Column $col): string => $col->getName(), /** @phpstan-ignore method.internalClass, method.deprecated (getObjectName() needs doctrine/dbal 4.3; TYPO3 13.4.0 allows 4.2) */
+                $schemaManager->listTableColumns($table),
+            );
+
+            return in_array($column, $columns, true) ? null : 'Invalid column name';
+        } catch (DbalException) {
+            return 'Schema validation failed';
+        }
+    }
+
+    /**
+     * Store one row's value under its identifier and write the identifier
+     * into the column. A value that is already a vault identifier is skipped.
+     *
+     * @param array<string, mixed> $row
+     *
+     * @return array{outcome: self::ROW_*, label: string} the label names the identifier and uid
+     */
+    private function migrateRow(string $table, string $column, string $identifierPattern, array $row): array
+    {
+        $uidVal   = $row['uid'] ?? 0;
+        $uid      = is_numeric($uidVal) ? (int) $uidVal : 0;
+        $valueVal = $row[$column] ?? '';
+        $value    = is_string($valueVal) ? $valueVal : '';
+
+        $identifier = str_replace('{uid}', (string) $uid, $identifierPattern);
+        $label      = sprintf('%s (uid %d)', $identifier, $uid);
+
+        if (IdentifierValidator::looksLikeVaultIdentifier($value)) {
+            return ['outcome' => self::ROW_SKIPPED, 'label' => $label];
+        }
+
+        try {
+            // store() on an identifier that exists rotates that secret: its
+            // value and record link would be replaced by this row's. Leave
+            // the row and the secret alone.
+            $outcome = self::ROW_IDENTIFIER_TAKEN;
+            if (!$this->identifierIsTaken($identifier)) {
+                $this->vaultService->store($identifier, $value, [
+                    // A workspace version is linked through its live uid.
+                    'metadata' => $this->recordLinkFactory->forField(SecretRecordLink::SOURCE_MIGRATION, $table, $column, $uid),
+                ]);
+
+                // The column now holds the vault identifier, not the original value.
+                $updateBuilder = $this->connectionPool->getQueryBuilderForTable($table);
+                $updateBuilder
+                    ->update($table)
+                    ->set($column, $identifier)
+                    ->where($updateBuilder->expr()->eq('uid', $uid))
+                    ->executeStatement();
+
+                $outcome = self::ROW_MIGRATED;
+            }
+        } catch (Exception) {
+            $outcome = self::ROW_FAILED;
+        }
+
+        return ['outcome' => $outcome, 'label' => $label];
+    }
+
+    /**
+     * Does a secret, a disabled one included, already hold this identifier?
+     * The lookup is the one store() classifies a write by. A secret the
+     * migrating user may not read exists too.
+     */
+    private function identifierIsTaken(string $identifier): bool
+    {
+        try {
+            $this->vaultService->getMetadata($identifier);
+
+            return true;
+        } catch (SecretNotFoundException) {
+            return false;
+        } catch (AccessDeniedException) {
+            return true;
+        }
     }
 
     /**
