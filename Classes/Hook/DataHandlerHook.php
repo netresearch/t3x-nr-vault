@@ -143,16 +143,6 @@ final class DataHandlerHook
      */
     private array $keptLiveSecrets = [];
 
-    /**
-     * Publishes (keyed by table and live uid) whose vault fields could not be
-     * compared with the live record in processCmdmap_preProcess(), and that
-     * processCmdmap() therefore cancels. Entries are consumed when the cancel
-     * is applied.
-     *
-     * @var array<string, array<int, true>>
-     */
-    private array $deniedPublishes = [];
-
     public function __construct(
         private readonly ConnectionPool $connectionPool,
         private readonly VaultServiceInterface $vaultService,
@@ -600,13 +590,12 @@ final class DataHandlerHook
         DataHandler $dataHandler,
         mixed $pasteUpdate,
     ): void {
-        $uid = is_numeric($id) ? (int) $id : 0;
-        if ($command === 'version' && ($this->deniedPublishes[$table][$uid] ?? false) === true) {
-            unset($this->deniedPublishes[$table][$uid]);
-            $commandIsProcessed = true;
+        if ($command !== 'delete') {
+            return;
         }
 
-        if ($command === 'delete' && ($this->deniedDeletions[$table][$uid] ?? false) === true) {
+        $uid = is_numeric($id) ? (int) $id : 0;
+        if (($this->deniedDeletions[$table][$uid] ?? false) === true) {
             unset($this->deniedDeletions[$table][$uid]);
             $commandIsProcessed = true;
         }
@@ -851,8 +840,11 @@ final class DataHandlerHook
      * the version's field is set to the live identifier before core copies
      * the version onto the live row. Such a version was created before the
      * live record got its secret, or still holds a former live identifier; a
-     * change made in the workspace itself is refused at the write. A lookup
-     * that fails cancels the publish of this record.
+     * change made in the workspace itself is refused at the write.
+     *
+     * A lookup that fails is logged as an error. It cannot stop the publish:
+     * EXT:workspaces publishes in its own processCmdmap() hook and ignores
+     * `$commandIsProcessed`.
      */
     private function keepLiveSecretsOnPublish(string $table, string|int $id, mixed $value, DataHandler $dataHandler): void
     {
@@ -872,11 +864,16 @@ final class DataHandlerHook
         try {
             $connection = $this->connectionPool->getConnectionForTable($table);
             $live       = $connection->select($vaultFields, $table, ['uid' => (int) $id])->fetchAssociative();
-            $version    = $connection->select($vaultFields, $table, ['uid' => (int) $versionUid])->fetchAssociative();
+            $version    = $connection->select(['t3ver_oid', ...$vaultFields], $table, ['uid' => (int) $versionUid])->fetchAssociative();
+            $versionOf  = is_array($version) ? ($version['t3ver_oid'] ?? 0) : 0;
+            if (!is_numeric($versionOf) || (int) $versionOf !== (int) $id) {
+                return;
+            }
+
             foreach ($vaultFields as $fieldName) {
                 $liveId  = is_array($live) && is_string($live[$fieldName] ?? null) ? $live[$fieldName] : '';
                 $draftId = is_array($version) && is_string($version[$fieldName] ?? null) ? $version[$fieldName] : '';
-                if ($liveId === '' || $liveId === $draftId || !is_array($version)) {
+                if ($liveId === '' || $liveId === $draftId) {
                     continue;
                 }
 
@@ -884,8 +881,7 @@ final class DataHandlerHook
                 $connection->update($table, [$fieldName => $liveId], ['uid' => (int) $versionUid]);
             }
         } catch (Throwable $e) {
-            $this->deniedPublishes[$table][(int) $id] = true;
-            $this->logVaultLookupFailure($dataHandler, $e, $table, (int) $id, 'publish_lookup', 'The record was not published: its vault fields could not be compared with the live record.');
+            $this->logVaultLookupFailure($dataHandler, $e, $table, (int) $id, 'publish_lookup', 'The vault fields of this record could not be compared with the live record before publishing; check that the live record kept its secrets.');
         }
     }
 

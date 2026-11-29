@@ -122,6 +122,28 @@ final class WorkspaceVersionVaultSecretTest extends AbstractVaultFunctionalTestC
     }
 
     /**
+     * A save by the live uid while the version already exists: core writes
+     * the existing version, which is not in its map of versions created in
+     * this request (#582).
+     */
+    #[Test]
+    public function aSaveByTheLiveUidStoresANewSecretForAnExistingVersion(): void
+    {
+        $actionService = new ActionService();
+        $plaintext     = 'existing-version-' . bin2hex(random_bytes(8));
+        $liveUid       = $this->createLiveRecord($actionService, []);
+
+        $GLOBALS['BE_USER']->setWorkspace(self::WORKSPACE);
+        $actionService->modifyRecord(self::TABLE, $liveUid, ['title' => 'Workspace record']);
+        $versionUid = $this->versionUidOf($liveUid);
+        $actionService->modifyRecord(self::TABLE, $liveUid, ['api_key' => $plaintext]);
+
+        $identifier = $this->fieldOf($versionUid);
+        self::assertNotSame('', $identifier, 'The version must reference a secret');
+        self::assertSame($plaintext, $this->get(VaultServiceInterface::class)->retrieve($identifier), 'The secret of the version must be stored');
+    }
+
+    /**
      * A new secret entered on a version goes live on publish.
      */
     #[Test]

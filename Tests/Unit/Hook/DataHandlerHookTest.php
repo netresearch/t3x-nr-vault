@@ -2933,26 +2933,18 @@ final class DataHandlerHookTest extends TestCase
 
     /**
      * A publish whose vault fields cannot be compared with the live record
-     * is cancelled: it could otherwise replace the live identifier.
+     * is reported as an error.
      */
     #[Test]
-    public function aPublishIsCancelledWhenTheLookupFails(): void
+    public function aPublishWhoseLookupFailsIsReported(): void
     {
         $this->mockVersionedTable();
         $this->dataHandler->BE_USER = $this->backendUserIn(1);
         $this->connectionPool->method('getConnectionForTable')->willThrowException(new RuntimeException('db down', 1795200002));
-        $this->dataHandler->expects(self::once())->method('log')->with('tx_test', 7, 2, null, 1, self::stringContains('The record was not published'));
+        $this->dataHandler->expects(self::once())->method('log')->with('tx_test', 7, 2, null, 1, self::stringContains('could not be compared with the live record before publishing'));
 
-        $command   = ['action' => 'publish', 'swapWith' => 8];
-        $processed = false;
+        $command = ['action' => 'publish', 'swapWith' => 8];
         $this->subject->processCmdmap_preProcess('version', 'tx_test', 7, $command, $this->dataHandler, false);
-        $this->subject->processCmdmap('version', 'tx_test', 7, $command, $processed, $this->dataHandler, false);
-
-        self::assertTrue($processed, 'Core must skip the publish');
-
-        $processed = false;
-        $this->subject->processCmdmap('version', 'tx_test', 7, $command, $processed, $this->dataHandler, false);
-        self::assertFalse($processed, 'The cancel applies once');
     }
 
     /**
@@ -2966,7 +2958,7 @@ final class DataHandlerHookTest extends TestCase
     {
         $this->mockVersionedTable();
         $this->dataHandler->BE_USER = $this->backendUserIn(1);
-        $connection                 = $this->mockRows(['api_key' => self::EXISTING_UUID], ['api_key' => self::SECOND_UUID]);
+        $connection                 = $this->mockRows(['api_key' => self::EXISTING_UUID], ['t3ver_oid' => 7, 'api_key' => self::SECOND_UUID]);
         $connection->method('count')->willReturn(1);
         $updates = [];
         $connection->expects(self::exactly(2))->method('update')->willReturnCallback(
@@ -2998,7 +2990,7 @@ final class DataHandlerHookTest extends TestCase
     {
         $this->mockDiscard(holders: 0);
         $this->dataHandler->BE_USER = $this->backendUserIn(1);
-        $connection                 = $this->mockRows(['api_key' => self::EXISTING_UUID], ['api_key' => self::SECOND_UUID]);
+        $connection                 = $this->mockRows(['api_key' => self::EXISTING_UUID], ['t3ver_oid' => 7, 'api_key' => self::SECOND_UUID]);
         $connection->method('count')->willReturn(0);
         $connection->expects(self::once())->method('update')->with('tx_test', ['api_key' => self::EXISTING_UUID], ['uid' => 8]);
         $this->vaultService->expects(self::once())->method('delete')->with(self::SECOND_UUID, 'Workspace version published over a live secret');
@@ -3016,7 +3008,7 @@ final class DataHandlerHookTest extends TestCase
     {
         $this->mockVersionedTable();
         $this->dataHandler->BE_USER = $this->backendUserIn(1);
-        $connection                 = $this->mockRows(['api_key' => self::EXISTING_UUID], ['api_key' => self::EXISTING_UUID]);
+        $connection                 = $this->mockRows(['api_key' => self::EXISTING_UUID], ['t3ver_oid' => 7, 'api_key' => self::EXISTING_UUID]);
         $connection->expects(self::never())->method('update');
         $this->vaultService->expects(self::never())->method('delete');
 
