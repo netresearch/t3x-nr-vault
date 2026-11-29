@@ -131,10 +131,14 @@ final class IdentifierValidator
     /**
      * Check if a value looks like a vault identifier.
      *
-     * Recognises three formats:
+     * Recognises two formats:
      * - UUID v7 (current TCA/FlexForm vault fields)
      * - Vault reference syntax: %vault(identifier)%
-     * - Legacy TCA format: table__field__uid (e.g. tx_myext_config__api_key__123)
+     *
+     * The table__field__uid format (e.g. tx_myext_config__api_key__123) is
+     * not recognised: such a string is as likely to be a plaintext value. A
+     * caller that wrote identifiers of that form compares the value with the
+     * identifier it would write, as the migration module does.
      */
     public static function looksLikeVaultIdentifier(#[SensitiveParameter] string $value): bool
     {

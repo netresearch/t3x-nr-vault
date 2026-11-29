@@ -323,6 +323,61 @@ final class MigrationControllerTest extends AbstractVaultFunctionalTestCase
     }
 
     /**
+     * A second run over a migrated column (#594). The column holds the
+     * identifier the default pattern gave it, which is no UUID, so the
+     * identifier check does not recognise it. The row is skipped, counted as
+     * skipped and not as failed, and the secret keeps the original value
+     * instead of becoming its own identifier.
+     */
+    #[Test]
+    public function aSecondRunSkipsTheRowsTheFirstRunMigrated(): void
+    {
+        $this->createMigrationFixtureTable();
+        $connection = $this->get(ConnectionPool::class)->getConnectionForTable(self::FIXTURE_TABLE);
+        $connection->insert(self::FIXTURE_TABLE, [self::FIXTURE_COLUMN => 'rerun-plaintext']);
+
+        $uid        = (int) $connection->lastInsertId();
+        $pattern    = self::FIXTURE_TABLE . '__' . self::FIXTURE_COLUMN . '__{uid}';
+        $identifier = self::FIXTURE_TABLE . '__' . self::FIXTURE_COLUMN . '__' . $uid;
+
+        $first  = $this->invokeMigrateColumn(self::FIXTURE_TABLE, self::FIXTURE_COLUMN, $pattern);
+        $second = $this->invokeMigrateColumn(self::FIXTURE_TABLE, self::FIXTURE_COLUMN, $pattern);
+
+        self::assertSame([1, 0, 0], [$first->migrated, $first->skipped, $first->failed], 'First run: ' . ($first->error ?? ''));
+        self::assertSame([0, 1, 0], [$second->migrated, $second->skipped, $second->failed], 'Second run: ' . ($second->error ?? ''));
+        self::assertNull($second->error);
+        self::assertSame($identifier, $connection->select([self::FIXTURE_COLUMN], self::FIXTURE_TABLE, ['uid' => $uid])->fetchOne());
+
+        $vaultService = $this->get(VaultServiceInterface::class);
+        self::assertSame('rerun-plaintext', $vaultService->retrieve($identifier), 'The secret keeps its value');
+        $vaultService->delete($identifier, self::CLEANUP_REASON);
+    }
+
+    /**
+     * A migrated row does not count towards the "pattern needs {uid}" limit:
+     * a fixed identifier that already sits in its row and one new row are a
+     * single row to migrate. The new row then meets the taken identifier and
+     * fails; the first secret is untouched.
+     */
+    #[Test]
+    public function aRowThatHoldsItsOwnIdentifierDoesNotCountAsARowToMigrate(): void
+    {
+        $this->createMigrationFixtureTable();
+        $connection = $this->get(ConnectionPool::class)->getConnectionForTable(self::FIXTURE_TABLE);
+        $connection->insert(self::FIXTURE_TABLE, [self::FIXTURE_COLUMN => 'fixed-plaintext']);
+        $this->invokeMigrateColumn(self::FIXTURE_TABLE, self::FIXTURE_COLUMN, 'fixed_api_key');
+        $connection->insert(self::FIXTURE_TABLE, [self::FIXTURE_COLUMN => 'later-plaintext']);
+
+        $result = $this->invokeMigrateColumn(self::FIXTURE_TABLE, self::FIXTURE_COLUMN, 'fixed_api_key');
+
+        self::assertSame([0, 1, 1], [$result->migrated, $result->skipped, $result->failed], (string) $result->error);
+        self::assertStringContainsString('fixed_api_key', (string) $result->error);
+        $vaultService = $this->get(VaultServiceInterface::class);
+        self::assertSame('fixed-plaintext', $vaultService->retrieve('fixed_api_key'));
+        $vaultService->delete('fixed_api_key', self::CLEANUP_REASON);
+    }
+
+    /**
      * Invoke the private `MigrationController::migrateColumn()` via reflection.
      * The full backend-module render path (`handleRequest`/`configureAction`)
      * needs a module routing attribute on the request that functional tests do
