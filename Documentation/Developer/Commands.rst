@@ -1224,9 +1224,10 @@ Options
    Number of secrets to check per batch (default: 100).
 
 --force, -f
-   Delete without the confirmation prompt. A run without a terminal (``-n``,
-   cron, CI) cannot answer the prompt: without ``--force`` it deletes nothing,
-   says so and exits with 1.
+   Delete without the confirmation prompt. A live run that finds orphaned
+   secrets and cannot get an answer to the prompt (``-n``, or cron and CI with
+   no input) deletes nothing without ``--force``, says so and exits with 1. A
+   dry run, and a run that finds nothing to delete, exit with 0 as before.
 
 .. _command-cleanup-orphans-example:
 

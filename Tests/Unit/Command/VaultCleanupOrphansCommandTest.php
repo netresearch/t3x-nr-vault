@@ -23,6 +23,8 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\MockObject\MockObject;
 use Symfony\Component\Console\Application;
+use Symfony\Component\Console\Input\ArrayInput;
+use Symfony\Component\Console\Output\BufferedOutput;
 use Symfony\Component\Console\Tester\CommandTester;
 use TYPO3\CMS\Core\Database\Connection;
 use TYPO3\CMS\Core\Database\ConnectionPool;
@@ -296,6 +298,33 @@ final class VaultCleanupOrphansCommandTest extends TestCase
 
         self::assertSame(1, $exitCode);
         $display = $this->commandTester->getDisplay();
+        self::assertStringContainsString('--force', $display);
+        self::assertStringNotContainsString('Cleanup cancelled', $display);
+    }
+
+    /**
+     * Without -n, but with input at its end (cron with stdin from
+     * /dev/null), Symfony asks, reads end of input, answers with the
+     * default and only then marks the input non-interactive. That is no
+     * cancellation either.
+     */
+    #[Test]
+    public function aRunWhoseInputEndsBeforeTheAnswerDeletesNothingAndFails(): void
+    {
+        $this->listOneOrphan();
+        $this->vaultService->expects($this->never())->method('delete');
+
+        $command = new VaultCleanupOrphansCommand($this->vaultService, new OrphanReferenceChecker($this->connectionPool));
+        $input   = new ArrayInput([]);
+        $stream  = fopen('php://memory', 'r+');
+        self::assertIsResource($stream);
+        $input->setStream($stream);
+        $output = new BufferedOutput();
+
+        $exitCode = $command->run($input, $output);
+
+        self::assertSame(1, $exitCode);
+        $display = $output->fetch();
         self::assertStringContainsString('--force', $display);
         self::assertStringNotContainsString('Cleanup cancelled', $display);
     }

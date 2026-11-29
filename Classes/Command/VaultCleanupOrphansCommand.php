@@ -129,9 +129,10 @@ final class VaultCleanupOrphansCommand extends Command
             return Command::SUCCESS;
         }
 
-        if (!$options['force']) {
-            // Without a terminal the question is answered with its default,
-            // "no". Report that as what it is, not as a cancellation.
+        if (!$options['force'] && (!$input->isInteractive() || !$io->confirm(sprintf('Delete %d orphaned secrets?', $orphanCount), false))) {
+            // Without a terminal (-n), or when the input ends before the
+            // answer, the question gets its default "no"; Symfony marks the
+            // input non-interactive then. That is no cancellation.
             if (!$input->isInteractive()) {
                 $io->error(sprintf(
                     'Deleted nothing: %d orphaned secrets need a confirmation, and this run cannot ask for one. Pass --force to delete them unattended.',
@@ -141,11 +142,9 @@ final class VaultCleanupOrphansCommand extends Command
                 return Command::FAILURE;
             }
 
-            if (!$io->confirm(sprintf('Delete %d orphaned secrets?', $orphanCount), false)) {
-                $io->warning('Cleanup cancelled');
+            $io->warning('Cleanup cancelled');
 
-                return Command::SUCCESS;
-            }
+            return Command::SUCCESS;
         }
 
         return $this->deleteOrphans($io, $orphans);
