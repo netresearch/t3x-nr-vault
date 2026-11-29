@@ -140,15 +140,25 @@ final class DataHandlerHook
     private array $discardedVersionSecrets = [];
 
     /**
-     * Vault fields of live records a publish was asked for, collected in
-     * processCmdmap_preProcess() before core copies the version's values onto
-     * the live row, and settled in processCmdmap_postProcess() of the same
-     * DataHandler: a secret no row holds after the publish was replaced by
-     * the version's own secret and is deleted.
+     * Vault fields a publish clears: the live record holds a secret, the
+     * version an empty field. Collected in processCmdmap_preProcess() and
+     * settled in processCmdmap_postProcess() of the same DataHandler: a
+     * secret no row holds after the publish is deleted.
      *
      * @var array<int, array<string, array<int, array<string, string>>>> spl_object_id() of the DataHandler => table => live uid => field => identifier
      */
     private array $publishedLiveSecrets = [];
+
+    /**
+     * Vault fields a publish changes: the live record and its version hold
+     * different secrets. Settled in processCmdmap_postProcess() once core has
+     * copied the version's identifier onto the live row: the live secret is
+     * rotated in place to the version's value, the live identifier is written
+     * back, and the version's draft secret is deleted.
+     *
+     * @var array<int, array<string, array<int, array<string, array{live: string, draft: string}>>>> spl_object_id() of the DataHandler => table => live uid => field => identifiers
+     */
+    private array $publishRotations = [];
 
     public function __construct(
         private readonly ConnectionPool $connectionPool,
@@ -239,7 +249,7 @@ final class DataHandlerHook
             unset($this->sharedIdentifiers[$table][$id][$fieldName]);
 
             try {
-                $heldValue = $pending->isNew
+                $held = $pending->isNew
                     ? null
                     : $this->valueOfSharedWorkspaceWrite($table, $fieldName, $id, $pending->identifier, $dataHandler);
             } catch (Throwable $e) {
@@ -250,7 +260,14 @@ final class DataHandlerHook
                 continue;
             }
 
-            if ($heldValue !== null) {
+            if ($held !== null && $held['own']) {
+                // The version already holds a secret of its own (a second
+                // browser tab still showed the live identifier): rotate or
+                // clear that one, so the first is not left behind.
+                $pending = $pending->value === ''
+                    ? PendingSecret::createUpdate('', $held['value'], '')
+                    : PendingSecret::createUpdate($pending->value, $held['value'], $pending->originalChecksum);
+            } elseif ($held !== null) {
                 if ($pending->value === '') {
                     $fieldArray[$fieldName] = '';
                     continue;
@@ -260,7 +277,7 @@ final class DataHandlerHook
                 // holds, not empty it: a publish would then delete the live
                 // secret no row holds any more. The value comes from the
                 // database, never from the request.
-                $this->sharedIdentifiers[$table][$id][$fieldName] = $heldValue;
+                $this->sharedIdentifiers[$table][$id][$fieldName] = $held['value'];
                 $pending                                          = PendingSecret::createNew($pending->value, IdentifierValidator::generateUuid());
             }
 
@@ -666,6 +683,7 @@ final class DataHandlerHook
         $isDuplication = in_array($command, self::DUPLICATION_COMMANDS, true);
 
         try {
+            $this->settlePublishRotations($dataHandler);
             $this->deleteSecretsOfDiscardedVersions($dataHandler);
 
             if (!$isDuplication) {
@@ -732,6 +750,7 @@ final class DataHandlerHook
         unset(
             $this->discardedVersionSecrets[$handlerId],
             $this->publishedLiveSecrets[$handlerId],
+            $this->publishRotations[$handlerId],
             $this->duplicationCommands[$handlerId],
         );
     }
@@ -837,37 +856,159 @@ final class DataHandlerHook
     }
 
     /**
-     * Remember the vault identifiers a live record holds when a publish of
-     * its workspace version starts (`version` command, action `swap` or
-     * `publish`, called with the live uid). Core then copies the version's
-     * values onto the live row; processCmdmap_postProcess() deletes an
-     * identifier that no row holds afterwards, because the version's own
-     * secret replaced it.
+     * Compare the vault fields of a live record and of the version a publish
+     * of it was asked for (`version` command, action `swap` or `publish`,
+     * called with the live uid and `swapWith` the version uid), before core
+     * copies the version's values onto the live row. A field the version
+     * changed is settled in processCmdmap_postProcess(): a cleared one may
+     * delete the live secret, a changed one rotates it in place. A version
+     * that holds a secret where the live record holds none needs nothing:
+     * its secret becomes the live record's.
      */
     private function collectLiveSecretsOfPublish(string $table, string|int $id, mixed $value, DataHandler $dataHandler): void
     {
-        if (!is_array($value) || !in_array($value['action'] ?? null, ['swap', 'publish'], true)) {
-            return;
-        }
-
+        $versionUid  = is_array($value) ? ($value['swapWith'] ?? null) : null;
         $vaultFields = $this->getVaultFieldNames($table);
-        if ($vaultFields === [] || !$this->isWorkspaceAware($table) || !is_numeric($id)) {
+        if (!is_array($value)
+            || !in_array($value['action'] ?? null, ['swap', 'publish'], true)
+            || !is_numeric($versionUid)
+            || !is_numeric($id)
+            || $vaultFields === []
+            || !$this->isWorkspaceAware($table)
+        ) {
             return;
         }
 
-        $liveRecord = $this->connectionPool
-            ->getConnectionForTable($table)
-            ->select($vaultFields, $table, ['uid' => (int) $id])
-            ->fetchAssociative();
-        if ($liveRecord === false) {
+        $connection = $this->connectionPool->getConnectionForTable($table);
+        $live       = $connection->select($vaultFields, $table, ['uid' => (int) $id])->fetchAssociative();
+        $version    = $connection->select($vaultFields, $table, ['uid' => (int) $versionUid])->fetchAssociative();
+        if ($live === false || $version === false) {
             return;
         }
 
+        $handlerId = spl_object_id($dataHandler);
         foreach ($vaultFields as $fieldName) {
-            $identifier = $liveRecord[$fieldName] ?? '';
-            if (is_string($identifier) && $identifier !== '') {
-                $this->publishedLiveSecrets[spl_object_id($dataHandler)][$table][(int) $id][$fieldName] = $identifier;
+            $liveId  = is_string($live[$fieldName] ?? null) ? $live[$fieldName] : '';
+            $draftId = is_string($version[$fieldName] ?? null) ? $version[$fieldName] : '';
+            if ($liveId === '' || $liveId === $draftId) {
+                continue;
             }
+
+            if ($draftId === '') {
+                $this->publishedLiveSecrets[$handlerId][$table][(int) $id][$fieldName] = $liveId;
+            } else {
+                $this->publishRotations[$handlerId][$table][(int) $id][$fieldName] = ['live' => $liveId, 'draft' => $draftId];
+            }
+        }
+    }
+
+    /**
+     * Settle the changed vault fields of the publishes this DataHandler ran.
+     */
+    private function settlePublishRotations(DataHandler $dataHandler): void
+    {
+        $handlerId  = spl_object_id($dataHandler);
+        $candidates = $this->publishRotations[$handlerId] ?? [];
+        unset($this->publishRotations[$handlerId]);
+
+        foreach ($candidates as $table => $records) {
+            foreach ($records as $liveUid => $fields) {
+                foreach ($fields as $fieldName => $identifiers) {
+                    $this->settlePublishRotation($dataHandler, $table, $liveUid, $fieldName, $identifiers['live'], $identifiers['draft']);
+                }
+            }
+        }
+    }
+
+    /**
+     * Rotate the live secret in place to the value of the version's draft
+     * secret, so its identifier, owner, groups, expiry, description and
+     * record link stay; then put the live identifier back on every row core
+     * or a following translation version gave the draft identifier, and
+     * delete the draft secret.
+     *
+     * Only when core did publish: the live row holds the draft identifier.
+     * The rotate needs the publisher's rights to read the draft and rotate
+     * the live secret. Without them the field is not published: the live
+     * identifier goes back with its old value, the error is logged on the
+     * DataHandler, and the draft secret, whose version core removed, is
+     * deleted.
+     */
+    private function settlePublishRotation(
+        DataHandler $dataHandler,
+        string $table,
+        int $liveUid,
+        string $fieldName,
+        string $liveId,
+        string $draftId,
+    ): void {
+        $connection = $this->connectionPool->getConnectionForTable($table);
+        if ($connection->select([$fieldName], $table, ['uid' => $liveUid])->fetchOne() !== $draftId) {
+            return;
+        }
+
+        $refusal   = null;
+        $plaintext = null;
+
+        try {
+            $plaintext = $this->vaultService->retrieve($draftId);
+            if ($plaintext === null) {
+                throw SecretNotFoundException::forIdentifier($draftId);
+            }
+
+            $this->vaultService->rotate($liveId, $plaintext, 'Published from a workspace version');
+        } catch (Throwable $e) {
+            $refusal = $e;
+        } finally {
+            if ($plaintext !== null && $plaintext !== '') {
+                sodium_memzero($plaintext);
+            }
+        }
+
+        $connection->update($table, [$fieldName => $liveId], [$fieldName => $draftId]);
+
+        if ($refusal instanceof Throwable) {
+            $this->logRefusedPublish($dataHandler, $refusal, $table, $liveUid, $fieldName, $liveId);
+        }
+
+        try {
+            $this->vaultService->delete($draftId, 'Workspace version published');
+        } catch (SecretNotFoundException) {
+            // Nothing left to delete.
+        } catch (Throwable $e) {
+            $this->logDiscardFailure($dataHandler, $e, $table, $liveUid, $fieldName, $draftId, lookupFailed: false);
+        }
+    }
+
+    private function logRefusedPublish(
+        DataHandler $dataHandler,
+        Throwable $error,
+        string $table,
+        int $liveUid,
+        string $fieldName,
+        string $liveId,
+    ): void {
+        try {
+            $userMessage = $this->failureReporter->report($error, [
+                'table'      => $table,
+                'field'      => $fieldName,
+                'uid'        => $liveUid,
+                'identifier' => $liveId,
+                'operation'  => 'publish',
+            ]);
+
+            /** @phpstan-ignore method.internal */
+            $dataHandler->log(
+                $table,
+                $liveUid,
+                2,
+                null,
+                1,
+                'Vault field "' . $fieldName . '" was not published: ' . $userMessage
+                . ' The live record keeps its secret; the value entered in the workspace was discarded.',
+            );
+        } catch (Throwable) {
+            // Reporting must not stop the remaining fields.
         }
     }
 
@@ -887,6 +1028,13 @@ final class DataHandlerHook
      * The workspace versions of the record's translations do not count for a
      * field they share with it (`l10n_mode = exclude`): they follow the
      * record's identifier, so they hold the version's own secret too.
+     *
+     * `own` is true when the workspace row already holds a secret of its own
+     * that differs from the submitted identifier, for instance after a save
+     * from a second browser tab that still shows the live identifier: that
+     * own secret is the one to rotate or clear.
+     *
+     * @return array{value: string, own: bool}|null
      */
     private function valueOfSharedWorkspaceWrite(
         string $table,
@@ -894,22 +1042,27 @@ final class DataHandlerHook
         string|int $id,
         string $identifier,
         ?DataHandler $dataHandler,
-    ): ?string {
+    ): ?array {
         $workspace = $dataHandler instanceof DataHandler ? $this->workspaceOf($dataHandler) : 0;
         if ($workspace <= 0 || !is_numeric($id) || !$this->isWorkspaceAware($table)) {
             return null;
         }
 
-        $target = $this->workspaceWriteTarget($table, $fieldName, (int) $id, $workspace);
-        if ($target === null) {
+        $target    = $this->workspaceWriteTarget($table, $fieldName, (int) $id, $workspace);
+        $followers = $target !== null && in_array($fieldName, $this->getTranslationSharedFields($table), true)
+            ? ['workspace' => $workspace, 'parent' => $target['liveUid']]
+            : null;
+        if ($target === null || $this->countOtherHolders($table, $fieldName, $identifier, $target['uid'], $followers) === 0) {
             return null;
         }
 
-        $followers = in_array($fieldName, $this->getTranslationSharedFields($table), true)
-            ? ['workspace' => $workspace, 'parent' => $target['liveUid']]
-            : null;
+        $held = $target['value'];
 
-        return $this->countOtherHolders($table, $fieldName, $identifier, $target['uid'], $followers) > 0 ? $target['value'] : null;
+        return [
+            'value' => $held,
+            'own'   => $held !== '' && $held !== $identifier && $target['uid'] > 0
+                && $this->countOtherHolders($table, $fieldName, $held, $target['uid'], $followers) === 0,
+        ];
     }
 
     /**
@@ -1050,8 +1203,8 @@ final class DataHandlerHook
     {
         $handlerId = spl_object_id($dataHandler);
         $settle    = [
-            'Workspace version discarded'               => $this->discardedVersionSecrets[$handlerId] ?? [],
-            'Replaced by a published workspace version' => $this->publishedLiveSecrets[$handlerId] ?? [],
+            'Workspace version discarded'              => $this->discardedVersionSecrets[$handlerId] ?? [],
+            'Cleared by a published workspace version' => $this->publishedLiveSecrets[$handlerId] ?? [],
         ];
         unset($this->discardedVersionSecrets[$handlerId], $this->publishedLiveSecrets[$handlerId]);
 

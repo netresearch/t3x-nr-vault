@@ -1281,6 +1281,34 @@ final class DataHandlerHookTest extends TestCase
     }
 
     /**
+     * A publish core refused leaves the live row on the live identifier:
+     * nothing is rotated, written back or deleted.
+     */
+    #[Test]
+    public function aRefusedPublishRotatesNothing(): void
+    {
+        $this->mockTcaSchemaForTable('tx_test', [
+            'api_key' => ['type' => 'input', 'renderType' => 'vaultSecret'],
+        ]);
+        $GLOBALS['TCA']['tx_test']['ctrl']['versioningWS'] = true;
+        $this->dataHandler->BE_USER                        = $this->backendUserIn(1);
+
+        $live = $this->createMock(Result::class);
+        $live->method('fetchAssociative')->willReturnOnConsecutiveCalls(['api_key' => self::EXISTING_UUID], ['api_key' => self::SECOND_UUID]);
+        $live->method('fetchOne')->willReturn(self::EXISTING_UUID);
+        $connection = $this->createMock(Connection::class);
+        $connection->method('select')->willReturn($live);
+        $connection->expects(self::never())->method('update');
+        $this->connectionPool->method('getConnectionForTable')->willReturn($connection);
+        $this->vaultService->expects(self::never())->method('rotate');
+        $this->vaultService->expects(self::never())->method('delete');
+
+        $command = ['action' => 'swap', 'swapWith' => 8];
+        $this->subject->processCmdmap_preProcess('version', 'tx_test', 7, $command, $this->dataHandler, false);
+        $this->subject->processCmdmap_postProcess('version', 'tx_test', 7, $command, $this->dataHandler, false);
+    }
+
+    /**
      * Logging a failure that throws (the DataHandler log here; the reporter
      * guards its own logger) must not stop the settle step: the next
      * candidate is still deleted.
