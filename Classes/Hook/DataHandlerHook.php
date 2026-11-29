@@ -24,6 +24,7 @@ use TYPO3\CMS\Core\Authentication\BackendUserAuthentication;
 use TYPO3\CMS\Core\Database\Connection;
 use TYPO3\CMS\Core\Database\ConnectionPool;
 use TYPO3\CMS\Core\DataHandling\DataHandler;
+use TYPO3\CMS\Core\Information\Typo3Version;
 
 use function array_filter;
 use function array_key_last;
@@ -361,6 +362,18 @@ final class DataHandlerHook
             return;
         }
 
+        // In a workspace core never deletes a live row of a workspace-aware
+        // table: a delete of the live record, or of its modified version,
+        // turns that version into a delete placeholder, and the live record
+        // keeps its secret until the deletion is published (#590). A live
+        // record whose version is already a placeholder has that version
+        // discarded instead; its own secrets are checked before core does it.
+        if ($this->deleteMakesAPlaceholder($table, $record, $dataHandler)) {
+            $this->preflightDiscardOfVersion($table, $record, $vaultFields, $dataHandler);
+
+            return;
+        }
+
         $uid = (int) $id;
 
         /** @var array<string, string> $identifiers field name => vault identifier */
@@ -651,6 +664,78 @@ final class DataHandlerHook
             static fn (DataHandler $handler): bool => $handler !== $dataHandler,
         ));
         unset($this->discardedVersionSecrets[$handlerId], $this->duplicationCommands[$handlerId]);
+    }
+
+    /**
+     * A delete of a live record whose version in the user's workspace is
+     * already a placeholder (a delete or move placeholder) makes core discard
+     * that version. Assert the delete of every secret only the version holds
+     * before core does it, and cancel the command when one is refused; the
+     * discard settle step deletes them once the version is gone.
+     *
+     * @param array<string, mixed> $record
+     * @param list<string>         $vaultFields
+     */
+    private function preflightDiscardOfVersion(string $table, array $record, array $vaultFields, DataHandler $dataHandler): void
+    {
+        $liveUid         = $record['uid'] ?? null;
+        $recordWorkspace = $record['t3ver_wsid'] ?? 0;
+        $version         = is_numeric($liveUid) && is_numeric($recordWorkspace) && (int) $recordWorkspace === 0
+            ? $this->workspaceVersionOf($table, (int) $liveUid, $this->workspaceOf($dataHandler))
+            : null;
+        $state = $version['t3ver_state'] ?? 0;
+        if ($version === null || !is_numeric($state) || (int) $state === 0 || !is_numeric($version['uid'] ?? null)) {
+            return;
+        }
+
+        foreach ($vaultFields as $fieldName) {
+            $identifier = $version[$fieldName] ?? '';
+            if (!is_string($identifier) || $identifier === '' || $identifier === ($record[$fieldName] ?? null)
+                || $this->isIdentifierReferencedElsewhere($table, $fieldName, $identifier, (int) $version['uid'])
+            ) {
+                continue;
+            }
+
+            try {
+                $this->vaultService->assertDeletable($identifier);
+            } catch (Throwable $e) {
+                $this->cancelRecordDeletion($table, (int) $liveUid, $fieldName, $identifier, $e, $dataHandler, self::NOTHING_DELETED_NOTICE);
+
+                return;
+            }
+        }
+    }
+
+    /**
+     * Does a delete command for this row, in the DataHandler user's
+     * workspace, make core keep the live record behind a delete placeholder?
+     * The rule follows `DataHandler::deleteAction()`: a live row always does;
+     * a modified version of the user's workspace does from TYPO3 14.3.11 on,
+     * which deletes its live record instead. Any other workspace row, and on
+     * 13.4 and 14.3 before 14.3.11 every workspace row, is discarded: its own
+     * secrets go with it, behind the same preflight as a live delete.
+     *
+     * @param array<string, mixed> $record
+     */
+    private function deleteMakesAPlaceholder(string $table, array $record, DataHandler $dataHandler): bool
+    {
+        $workspace = $this->workspaceOf($dataHandler);
+        if ($workspace <= 0 || !$this->isWorkspaceAware($table)) {
+            return false;
+        }
+
+        $recordWorkspace = $record['t3ver_wsid'] ?? 0;
+        if (!is_numeric($recordWorkspace) || (int) $recordWorkspace === 0) {
+            return true;
+        }
+
+        $liveUid      = $record['t3ver_oid'] ?? 0;
+        $versionState = $record['t3ver_state'] ?? 0;
+
+        return version_compare((new Typo3Version())->getVersion(), '14.3.11', '>=')
+            && (int) $recordWorkspace === $workspace
+            && is_numeric($liveUid) && (int) $liveUid > 0
+            && is_numeric($versionState) && (int) $versionState === 0;
     }
 
     /**
