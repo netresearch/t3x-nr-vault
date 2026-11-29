@@ -520,6 +520,46 @@ final class WorkspaceVersionVaultSecretTest extends AbstractVaultFunctionalTestC
     }
 
     /**
+     * The publish invariant for a live write on TYPO3 13.4: with
+     * `bypassWorkspaceRestrictions` core writes the live translation, which
+     * must take the live default record's identifier, never the draft of
+     * the default record's workspace version.
+     */
+    #[Test]
+    public function aLiveTranslationWriteThatBypassesTheWorkspaceKeepsTheLiveIdentifier(): void
+    {
+        if ((new Typo3Version())->getMajorVersion() >= 14) {
+            self::markTestSkipped('TYPO3 14 removed DataHandler::$bypassWorkspaceRestrictions');
+        }
+
+        $actionService = new ActionService();
+        $liveValue     = 'live-' . bin2hex(random_bytes(8));
+        $created       = $actionService->createNewRecord(self::TRANSLATED_TABLE, 1, ['title' => 'Default record', 'api_token' => $liveValue]);
+        $createdUids   = $created[self::TRANSLATED_TABLE] ?? null;
+        self::assertIsArray($createdUids);
+        $defaultUid = $createdUids[0] ?? null;
+        self::assertIsInt($defaultUid);
+        $liveId        = $this->tokenOf($defaultUid);
+        $localized     = $actionService->localizeRecord(self::TRANSLATED_TABLE, $defaultUid, 1);
+        $localizedUids = $localized[self::TRANSLATED_TABLE] ?? null;
+        self::assertIsArray($localizedUids);
+        $translationUid = $localizedUids[$defaultUid] ?? null;
+        self::assertIsInt($translationUid);
+
+        $GLOBALS['BE_USER']->setWorkspace(self::WORKSPACE);
+        $actionService->modifyRecord(self::TRANSLATED_TABLE, $defaultUid, ['api_token' => $this->changedValue('version-' . bin2hex(random_bytes(8)), $liveId, $liveValue)]);
+
+        $bypass      = 'bypassWorkspaceRestrictions';
+        $dataHandler = GeneralUtility::makeInstance(DataHandler::class);
+        (new ReflectionProperty($dataHandler, $bypass))->setValue($dataHandler, true);
+        $dataHandler->start([self::TRANSLATED_TABLE => [$translationUid => ['title' => 'Live translation', 'api_token' => 'ignored']]], []);
+        $dataHandler->process_datamap();
+        $GLOBALS['BE_USER']->setWorkspace(0);
+
+        self::assertSame($liveId, $this->tokenOf($translationUid), 'The live translation keeps the live identifier');
+    }
+
+    /**
      * The translation's version follows the default record's version, so it
      * is no other holder of the version's own secret: a second edit rotates
      * that secret instead of giving the version yet another one and leaving

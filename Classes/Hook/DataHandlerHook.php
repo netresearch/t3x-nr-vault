@@ -252,11 +252,20 @@ final class DataHandlerHook
                 $held = $pending->isNew
                     ? null
                     : $this->valueOfSharedWorkspaceWrite($table, $fieldName, $id, $pending->identifier, $dataHandler);
+
+                // A new secret (a clear and retype, or a first value) whose
+                // store fails must leave the workspace row on what it held:
+                // an empty field would publish as a clear and delete the
+                // live secret.
+                $rollback = $pending->isNew ? $this->currentValueOfWorkspaceWrite($table, $fieldName, $id, $dataHandler) : '';
+                if ($rollback !== '') {
+                    $this->sharedIdentifiers[$table][$id][$fieldName] = $rollback;
+                }
             } catch (Throwable $e) {
                 // Without the holders neither a rotate nor a new secret is
                 // safe: leave the field and its secret as they are.
                 unset($fieldArray[$fieldName]);
-                $this->logUnresolvedWorkspaceWrite($table, $id, $fieldName, $pending->identifier, $e, $dataHandler);
+                $this->logVaultLookupFailure($dataHandler, $e, $table, is_numeric($id) ? (int) $id : 0, 'workspace_holder_lookup', 'The value submitted for field "' . $fieldName . '" was not saved and the stored secret was left unchanged.');
                 continue;
             }
 
@@ -313,7 +322,7 @@ final class DataHandlerHook
         // Process pending secrets for this record. In a workspace core writes
         // a live uid's data to its version and passes the version uid here,
         // while the pending secret was registered under the live uid (#582).
-        $pendingKey       = $this->pendingKeyOf($table, $id, $uid, $status);
+        $pendingKey       = $this->pendingKeyOf($table, $id, $uid, $status, $dataHandler);
         $pendingForRecord = $this->pendingSecrets[$table][$pendingKey] ?? [];
 
         foreach ($pendingForRecord as $fieldName => $pending) {
@@ -415,7 +424,11 @@ final class DataHandlerHook
         }
 
         if ($command === 'version') {
-            $this->collectLiveSecretsOfPublish($table, $id, $value, $dataHandler);
+            try {
+                $this->collectLiveSecretsOfPublish($table, $id, $value, $dataHandler);
+            } catch (Throwable $e) {
+                $this->logVaultLookupFailure($dataHandler, $e, $table, is_numeric($id) ? (int) $id : 0, 'publish_lookup', "The vault fields of this record could not be compared before publishing; a changed vault field is published with the version's own secret.");
+            }
 
             return;
         }
@@ -994,13 +1007,41 @@ final class DataHandlerHook
             }
         }
 
-        $connection->update($table, [$fieldName => $liveId], [$fieldName => $draftId]);
+        $this->writeBackLiveIdentifier($table, $fieldName, $liveUid, $liveId, $draftId);
 
         if ($refusal instanceof Throwable) {
             $this->logRefusedPublish($dataHandler, $refusal, $table, $liveUid, $fieldName, $liveId);
         }
 
         $this->deleteSecretOfDiscardedVersion($dataHandler, $table, $liveUid, $fieldName, $draftId, 'Workspace version published');
+    }
+
+    /**
+     * Put the live identifier back where core or a following translation
+     * version holds the draft: the live row, and the workspace versions of
+     * the record's translations. No other row is touched.
+     */
+    private function writeBackLiveIdentifier(string $table, string $fieldName, int $liveUid, string $liveId, string $draftId): void
+    {
+        $queryBuilder = $this->connectionPool->getQueryBuilderForTable($table);
+        $queryBuilder->getRestrictions()->removeAll();
+        $rows        = [$queryBuilder->expr()->eq('uid', $queryBuilder->createNamedParameter($liveUid, Connection::PARAM_INT))];
+        $parentField = $this->vaultFieldResolver->getTranslationParentField($table);
+        if ($parentField !== null) {
+            $rows[] = $queryBuilder->expr()->and(
+                $queryBuilder->expr()->gt('t3ver_wsid', $queryBuilder->createNamedParameter(0, Connection::PARAM_INT)),
+                $queryBuilder->expr()->eq($parentField, $queryBuilder->createNamedParameter($liveUid, Connection::PARAM_INT)),
+            );
+        }
+
+        $queryBuilder
+            ->update($table)
+            ->set($fieldName, $liveId)
+            ->where(
+                $queryBuilder->expr()->eq($fieldName, $queryBuilder->createNamedParameter($draftId)),
+                $queryBuilder->expr()->or(...$rows),
+            )
+            ->executeStatement();
     }
 
     private function logRefusedPublish(
@@ -1160,7 +1201,7 @@ final class DataHandlerHook
      * the version uid after the write, so the pending secrets are found under
      * the version's live uid (`t3ver_oid`).
      */
-    private function pendingKeyOf(string $table, string|int $id, int $uid, string $status): string|int
+    private function pendingKeyOf(string $table, string|int $id, int $uid, string $status, DataHandler $dataHandler): string|int
     {
         if (isset($this->pendingSecrets[$table][$id])
             || ($this->pendingSecrets[$table] ?? []) === []
@@ -1171,13 +1212,40 @@ final class DataHandlerHook
             return $id;
         }
 
-        $version = $this->connectionPool
-            ->getConnectionForTable($table)
-            ->select(['t3ver_oid'], $table, ['uid' => $uid])
-            ->fetchAssociative();
-        $liveUid = is_array($version) && is_numeric($version['t3ver_oid'] ?? null) ? (int) $version['t3ver_oid'] : 0;
+        // The version core created in this request is in its map; a version
+        // that existed before is read from its row.
+        /** @phpstan-ignore property.internal */
+        $created = array_search($uid, $dataHandler->autoVersionIdMap[$table] ?? [], true);
+        $liveUid = is_numeric($created) ? (int) $created : 0;
+
+        if ($liveUid === 0) {
+            try {
+                $version = $this->connectionPool
+                    ->getConnectionForTable($table)
+                    ->select(['t3ver_oid'], $table, ['uid' => $uid])
+                    ->fetchAssociative();
+                $liveUid = is_array($version) && is_numeric($version['t3ver_oid'] ?? null) ? (int) $version['t3ver_oid'] : 0;
+            } catch (Throwable $e) {
+                $this->logVaultLookupFailure($dataHandler, $e, $table, $uid, 'workspace_version_lookup', 'The vault value entered for this record could not be matched to its workspace version and was not stored.');
+            }
+        }
 
         return $liveUid > 0 && isset($this->pendingSecrets[$table][$liveUid]) ? $liveUid : $id;
+    }
+
+    /**
+     * What the workspace row a write of $id ends up in holds now: the
+     * version's value, or the live row's for a version core has yet to
+     * create. '' outside a workspace write. A failing lookup throws.
+     */
+    private function currentValueOfWorkspaceWrite(string $table, string $fieldName, string|int $id, ?DataHandler $dataHandler): string
+    {
+        $workspace = $dataHandler instanceof DataHandler && !$this->bypassesWorkspace($dataHandler) ? $this->workspaceOf($dataHandler) : 0;
+        if ($workspace <= 0 || !is_numeric($id) || !$this->isWorkspaceAware($table)) {
+            return '';
+        }
+
+        return $this->workspaceWriteTarget($table, $fieldName, (int) $id, $workspace)['value'] ?? '';
     }
 
     /**
@@ -1669,7 +1737,7 @@ final class DataHandlerHook
             return null;
         }
 
-        $workspace     = $dataHandler instanceof DataHandler ? $this->workspaceOf($dataHandler) : 0;
+        $workspace     = $dataHandler instanceof DataHandler && !$this->bypassesWorkspace($dataHandler) ? $this->workspaceOf($dataHandler) : 0;
         $parentVersion = $workspace > 0 && $this->isWorkspaceAware($table)
             ? $this->workspaceVersionOf($table, $parentUid, $workspace)
             : null;
@@ -1774,40 +1842,29 @@ final class DataHandlerHook
     }
 
     /**
-     * Record a vault field write in a workspace that was left out because the
-     * rows holding the submitted identifier could not be looked up. Logged
-     * with an error severity, so the editor sees that the value was not saved.
+     * Log a failed lookup of the vault hooks on the DataHandler, with an error
+     * severity so the editor sees it. Reporting itself must not stop the
+     * remaining fields or commands.
      */
-    private function logUnresolvedWorkspaceWrite(
-        string $table,
-        string|int $id,
-        string $fieldName,
-        string $identifier,
-        Throwable $error,
+    private function logVaultLookupFailure(
         ?DataHandler $dataHandler,
+        Throwable $error,
+        string $table,
+        int $uid,
+        string $operation,
+        string $outcome,
     ): void {
-        $uid = is_numeric($id) ? (int) $id : 0;
-
         try {
             $userMessage = $this->failureReporter->report($error, [
-                'table'      => $table,
-                'field'      => $fieldName,
-                'uid'        => $uid,
-                'identifier' => $identifier,
-                'operation'  => 'workspace_holder_lookup',
+                'table'     => $table,
+                'uid'       => $uid,
+                'operation' => $operation,
             ]);
 
             /** @phpstan-ignore method.internal */
-            $dataHandler?->log(
-                $table,
-                $uid,
-                2,
-                null,
-                1,
-                'Vault error for field "' . $fieldName . '": ' . $userMessage . ' The submitted value was not saved and the stored secret was left unchanged.',
-            );
+            $dataHandler?->log($table, $uid, 2, null, 1, 'Vault error: ' . $userMessage . ' ' . $outcome);
         } catch (Throwable) {
-            // Reporting must not stop the remaining vault fields.
+            // Reporting must not stop the remaining work.
         }
     }
 

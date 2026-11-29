@@ -1200,7 +1200,7 @@ final class DataHandlerHookTest extends TestCase
             2,
             null,
             1,
-            self::stringContains('The submitted value was not saved'),
+            self::stringContains('was not saved and the stored secret was left unchanged'),
         );
         $this->vaultService->expects(self::never())->method('rotate');
         $this->vaultService->expects(self::never())->method('store');
