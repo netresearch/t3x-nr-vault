@@ -17,6 +17,7 @@ use Netresearch\NrVault\Domain\Dto\OrphanReference;
 use Netresearch\NrVault\Domain\Dto\SecretRecordLink;
 use Netresearch\NrVault\Service\VaultServiceInterface;
 use Netresearch\NrVault\Tests\Functional\AbstractVaultFunctionalTestCase;
+use Netresearch\NrVault\Utility\IdentifierValidator;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Component\Console\Tester\CommandTester;
@@ -26,8 +27,9 @@ use TYPO3\CMS\Core\Schema\TcaSchemaFactory;
 use function is_array;
 
 /**
- * vault:migrate-field against a real table: the query that selects the
- * records to migrate, which a stubbed ConnectionPool cannot check.
+ * vault:migrate-field against a real table: the queries that select the
+ * records to migrate and write their identifiers, which a stubbed
+ * ConnectionPool cannot check.
  */
 #[CoversClass(VaultMigrateFieldCommand::class)]
 final class VaultMigrateFieldCommandTest extends AbstractVaultFunctionalTestCase
@@ -75,6 +77,32 @@ final class VaultMigrateFieldCommandTest extends AbstractVaultFunctionalTestCase
                 parent::tearDown();
             }
         }
+    }
+
+    /**
+     * After the run the field holds the identifier of the secret that holds
+     * the former value (#591).
+     */
+    #[Test]
+    public function theFieldHoldsTheIdentifierOfTheStoredValue(): void
+    {
+        $this->createFixtureTable();
+        $connection = $this->get(ConnectionPool::class)->getConnectionForTable(self::FIXTURE_TABLE);
+        $connection->insert(self::FIXTURE_TABLE, ['uid' => 1, self::FIXTURE_COLUMN => 'migrate-field-plaintext']);
+
+        $tester = new CommandTester($this->get(VaultMigrateFieldCommand::class));
+        $tester->setInputs(['yes']);
+
+        $exitCode = $tester->execute(['table' => self::FIXTURE_TABLE, 'field' => self::FIXTURE_COLUMN]);
+
+        self::assertSame(0, $exitCode, $tester->getDisplay());
+        $identifier = $connection->select([self::FIXTURE_COLUMN], self::FIXTURE_TABLE, ['uid' => 1])->fetchOne();
+        self::assertIsString($identifier);
+        self::assertTrue(IdentifierValidator::looksLikeVaultIdentifier($identifier), 'The field holds a vault identifier: ' . $identifier);
+
+        $vaultService = $this->get(VaultServiceInterface::class);
+        self::assertSame('migrate-field-plaintext', $vaultService->retrieve($identifier));
+        $vaultService->delete($identifier, 'test cleanup');
     }
 
     /**

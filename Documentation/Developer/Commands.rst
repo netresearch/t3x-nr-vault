@@ -1094,7 +1094,11 @@ Example
 vault:migrate-field
 ===================
 
-Migrate existing plaintext database field values to vault storage.
+Migrate existing plaintext database field values to vault storage. Each value
+is stored as a new secret with a UUID v7 identifier, and the identifier
+replaces the value in the field. The write names the value that was read: a
+record edited in between keeps the edit, and its row is reported as
+"secret <identifier> stored, field not updated".
 
 .. code-block:: bash
    :caption: Command syntax
@@ -1135,10 +1139,11 @@ Options
    Migrate even if field already contains vault identifiers.
 
 --clear-source
-   Clear the source field after migration (set to empty string). A field that
-   cannot be cleared is reported as "secret <identifier> stored, source not
-   cleared" and the command exits with 1: clear that field by hand instead of
-   running the migration again, which would store the value a second time.
+   Deprecated, has no effect. It used to empty the field after the store; the
+   field now holds the vault identifier instead. A field that cannot be written
+   is reported as "secret <identifier> stored, field not updated" and the
+   command exits with 1: write that identifier into the field by hand instead
+   of running the migration again, which would store the value a second time.
 
 --uid-field=NAME
    Name of the UID field (default: uid). Only with ``uid`` does a migrated
@@ -1164,9 +1169,6 @@ Example
 
    # Migrate with specific records
    vendor/bin/typo3 vault:migrate-field tx_myext_settings api_key --where="pid=1"
-
-   # Migrate and clear source field
-   vendor/bin/typo3 vault:migrate-field tx_myext_settings api_key --clear-source
 
 .. _command-cleanup-orphans:
 

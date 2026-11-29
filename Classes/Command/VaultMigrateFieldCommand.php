@@ -104,7 +104,7 @@ final class VaultMigrateFieldCommand extends Command
                 'clear-source',
                 null,
                 InputOption::VALUE_NONE,
-                'Clear the source field after migration (set to empty string)',
+                'Deprecated, has no effect: the field holds the vault identifier after the migration',
             )
             ->addOption(
                 'uid-field',
@@ -137,7 +137,6 @@ final class VaultMigrateFieldCommand extends Command
         $batchSize   = $input->getOption('batch-size');
         $whereClause = $input->getOption('where');
         $force       = (bool) $input->getOption('force');
-        $clearSource = (bool) $input->getOption('clear-source');
 
         assert(is_int($batchSize) && $batchSize >= 1);
         assert($whereClause === null || is_string($whereClause));
@@ -148,6 +147,10 @@ final class VaultMigrateFieldCommand extends Command
             sprintf('Field: <info>%s</info>', $field),
             sprintf('Mode: <info>%s</info>', $dryRun ? 'Dry Run' : 'Live'),
         ]);
+
+        if ((bool) $input->getOption('clear-source')) {
+            $io->warning('--clear-source is deprecated and has no effect: the field holds the vault identifier after the migration.');
+        }
 
         // Validate table exists
         if (!$this->tableExists($table)) {
@@ -194,19 +197,18 @@ final class VaultMigrateFieldCommand extends Command
         $progressBar = $io->createProgressBar($totalRecords);
         $progressBar->start();
 
-        ['migrated' => $migrated, 'failed' => $failed, 'errors' => $errors, 'uncleared' => $uncleared] = $this->migrateRecords(
+        ['migrated' => $migrated, 'failed' => $failed, 'errors' => $errors, 'unwritten' => $unwritten] = $this->migrateRecords(
             $records,
             $batchSize,
             $table,
             $field,
             $uidField,
-            $clearSource,
             $progressBar,
         );
 
         $progressBar->finish();
         $io->newLine(2);
-        $notCleared = count($uncleared);
+        $notWritten = count($unwritten);
 
         // Summary
         $io->section('Migration Summary');
@@ -214,14 +216,14 @@ final class VaultMigrateFieldCommand extends Command
             ['Total records' => $totalRecords],
             ['Successfully migrated' => $migrated],
             ['Failed' => $failed],
-            ['Stored, source not cleared' => $notCleared],
+            ['Stored, field not updated' => $notWritten],
         );
 
         $this->reportErrors($io, $errors);
-        $this->reportUncleared($io, $uncleared);
+        $this->reportUnwritten($io, $unwritten);
 
-        if ($failed > 0 || $notCleared > 0) {
-            $io->warning(sprintf('Migration completed with %d errors', $failed + $notCleared));
+        if ($failed > 0 || $notWritten > 0) {
+            $io->warning(sprintf('Migration completed with %d errors', $failed + $notWritten));
 
             return Command::FAILURE;
         }
@@ -234,21 +236,19 @@ final class VaultMigrateFieldCommand extends Command
             'Update TCA configuration to use renderType => "vaultSecret" for this field',
             'Test that the field displays correctly in the TYPO3 backend',
             'Update any code that reads this field to use VaultFieldResolver::resolveFields()',
-            $clearSource
-                ? 'Source field has been cleared'
-                : 'Consider clearing or removing the source field after verifying migration',
         ]);
 
         return Command::SUCCESS;
     }
 
     /**
-     * Processes the records in batches, storing each value in the vault.
+     * Processes the records in batches, storing each value in the vault and
+     * writing its identifier into the field.
      *
      * @param array<int, array<string, mixed>> $records
      * @param int<1, max>                      $batchSize
      *
-     * @return array{migrated: int, failed: int, errors: list<string>, uncleared: list<string>}
+     * @return array{migrated: int, failed: int, errors: list<string>, unwritten: list<string>}
      */
     private function migrateRecords(
         #[SensitiveParameter]
@@ -257,17 +257,16 @@ final class VaultMigrateFieldCommand extends Command
         string $table,
         string $field,
         string $uidField,
-        bool $clearSource,
         ProgressBar $progressBar,
     ): array {
         $migrated  = 0;
         $failed    = 0;
         $errors    = [];
-        $uncleared = [];
+        $unwritten = [];
 
         foreach (array_chunk($records, $batchSize) as $batch) {
             foreach ($batch as $record) {
-                ['stored' => $stored, 'error' => $error] = $this->migrateRecord($record, $table, $field, $uidField, $clearSource);
+                ['stored' => $stored, 'error' => $error] = $this->migrateRecord($record, $table, $field, $uidField);
                 if ($stored) {
                     ++$migrated;
                 } else {
@@ -275,7 +274,7 @@ final class VaultMigrateFieldCommand extends Command
                 }
 
                 if ($error !== null && $stored) {
-                    $uncleared[] = $error;
+                    $unwritten[] = $error;
                 } elseif ($error !== null) {
                     $errors[] = $error;
                 }
@@ -284,13 +283,13 @@ final class VaultMigrateFieldCommand extends Command
             }
         }
 
-        return ['migrated' => $migrated, 'failed' => $failed, 'errors' => $errors, 'uncleared' => $uncleared];
+        return ['migrated' => $migrated, 'failed' => $failed, 'errors' => $errors, 'unwritten' => $unwritten];
     }
 
     /**
      * Migrate one record. `stored` says whether the vault holds the value
      * now; `error` is the line to report, also for a stored value whose
-     * source field could not be cleared.
+     * identifier could not be written into the field.
      *
      * @param array<string, mixed> $record
      *
@@ -302,7 +301,6 @@ final class VaultMigrateFieldCommand extends Command
         string $table,
         string $field,
         string $uidField,
-        bool $clearSource,
     ): array {
         $uid   = $record[$uidField];
         $value = $record[$field];
@@ -333,23 +331,36 @@ final class VaultMigrateFieldCommand extends Command
             }
         }
 
-        return ['stored' => true, 'error' => $clearSource ? $this->clearSourceAfterStore($table, $field, $uidField, $uidInt, $identifier) : null];
+        return ['stored' => true, 'error' => $this->writeIdentifierAfterStore($table, $field, $uidField, $uidInt, $valueStr, $identifier)];
     }
 
     /**
-     * Clear the source field of a value the vault now holds. A failure is
-     * reported with the identifier: the secret exists, and a re-run would
-     * store the still uncleared value a second time.
+     * Write the identifier of a value the vault now holds into its field. A
+     * failure is reported with the identifier: the secret exists, nothing
+     * references it, and a re-run would store the value a second time.
      */
-    private function clearSourceAfterStore(string $table, string $field, string $uidField, int $uid, string $identifier): ?string
-    {
+    private function writeIdentifierAfterStore(
+        string $table,
+        string $field,
+        string $uidField,
+        int $uid,
+        #[SensitiveParameter]
+        string $value,
+        string $identifier,
+    ): ?string {
         try {
-            $this->clearSourceField($table, $field, $uidField, $uid);
+            $written = $this->writeIdentifier($table, $field, $uidField, $uid, $value, $identifier);
+            if ($written === 1) {
+                return null;
+            }
 
-            return null;
+            // A --uid-field column need not be unique.
+            $reason = $written === 0 ? 'the record changed since it was read' : sprintf('%d rows hold this UID', $written);
         } catch (DbalException $e) {
-            return sprintf('UID %d: secret %s stored, source not cleared: %s', $uid, $identifier, $e->getMessage());
+            $reason = $e->getMessage();
         }
+
+        return sprintf('UID %d: secret %s stored, field not updated: %s', $uid, $identifier, $reason);
     }
 
     /**
@@ -372,19 +383,20 @@ final class VaultMigrateFieldCommand extends Command
     }
 
     /**
-     * Every stored value whose source field could not be cleared, without a
-     * limit: the operator needs each identifier to clear the field by hand.
+     * Every stored value whose identifier could not be written into its
+     * field, without a limit: the operator needs each identifier to write
+     * it by hand.
      *
-     * @param list<string> $uncleared
+     * @param list<string> $unwritten
      */
-    private function reportUncleared(SymfonyStyle $io, array $uncleared): void
+    private function reportUnwritten(SymfonyStyle $io, array $unwritten): void
     {
-        if ($uncleared === []) {
+        if ($unwritten === []) {
             return;
         }
 
-        $io->section('Stored, source not cleared');
-        foreach ($uncleared as $line) {
+        $io->section('Stored, field not updated');
+        foreach ($unwritten as $line) {
             $io->text('<comment>!</comment> ' . $line);
         }
     }
@@ -517,14 +529,28 @@ final class VaultMigrateFieldCommand extends Command
         );
     }
 
-    private function clearSourceField(string $table, string $field, string $uidField, int $uid): void
-    {
+    /**
+     * Replace the value in the field with its identifier, but only while the
+     * field still holds the value that was read: an edit made in between is
+     * kept. Returns the number of rows written.
+     */
+    private function writeIdentifier(
+        string $table,
+        string $field,
+        string $uidField,
+        int $uid,
+        #[SensitiveParameter]
+        string $value,
+        string $identifier,
+    ): int {
         $queryBuilder = $this->connectionPool->getQueryBuilderForTable($table);
-        $queryBuilder
+
+        return $queryBuilder
             ->update($table)
-            ->set($field, '')
+            ->set($field, $identifier)
             ->where(
                 $queryBuilder->expr()->eq($uidField, $queryBuilder->createNamedParameter($uid)),
+                $queryBuilder->expr()->eq($field, $queryBuilder->createNamedParameter($value)),
             )
             ->executeStatement();
     }

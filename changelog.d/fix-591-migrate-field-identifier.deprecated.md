@@ -1,0 +1,1 @@
+- `vault:migrate-field --clear-source` has no effect and prints a deprecation warning: the field holds the vault identifier after the migration (#591).
