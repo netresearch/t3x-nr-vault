@@ -42,6 +42,10 @@ final class VaultCleanupOrphansCommandTest extends TestCase
 
     private const MSG_NO_ORPHANS = 'No orphaned secrets found';
 
+    private const MSG_CANCELLED = 'Cleanup cancelled';
+
+    private const DELETE_REASON = 'Orphan cleanup';
+
     private const IDENTIFIER = '01937b6e-4b6c-7abc-8def-0123456789ab';
 
     private const IDENTIFIER_1 = '01937b6e-4b6c-7abc-8def-0123456789a1';
@@ -227,7 +231,7 @@ final class VaultCleanupOrphansCommandTest extends TestCase
         $this->vaultService
             ->expects($this->once())
             ->method('delete')
-            ->with(self::IDENTIFIER, 'Orphan cleanup');
+            ->with(self::IDENTIFIER, self::DELETE_REASON);
 
         $this->commandTester->setInputs(['yes']);
         $exitCode = $this->commandTester->execute([]);
@@ -299,7 +303,7 @@ final class VaultCleanupOrphansCommandTest extends TestCase
         self::assertSame(1, $exitCode);
         $display = $this->commandTester->getDisplay();
         self::assertStringContainsString('--force', $display);
-        self::assertStringNotContainsString('Cleanup cancelled', $display);
+        self::assertStringNotContainsString(self::MSG_CANCELLED, $display);
     }
 
     /**
@@ -326,7 +330,7 @@ final class VaultCleanupOrphansCommandTest extends TestCase
         self::assertSame(1, $exitCode);
         $display = $output->fetch();
         self::assertStringContainsString('--force', $display);
-        self::assertStringNotContainsString('Cleanup cancelled', $display);
+        self::assertStringNotContainsString(self::MSG_CANCELLED, $display);
     }
 
     #[Test]
@@ -336,7 +340,7 @@ final class VaultCleanupOrphansCommandTest extends TestCase
         $this->vaultService
             ->expects($this->once())
             ->method('delete')
-            ->with(self::IDENTIFIER, 'Orphan cleanup');
+            ->with(self::IDENTIFIER, self::DELETE_REASON);
 
         $exitCode = $this->commandTester->execute(['--force' => true], ['interactive' => false]);
 
@@ -851,7 +855,7 @@ final class VaultCleanupOrphansCommandTest extends TestCase
 
     /**
      * Kill MethodCallRemoval on $vaultService->delete() — MUST be called with
-     * exactly the 'Orphan cleanup' reason string.
+     * exactly the self::DELETE_REASON reason string.
      */
     #[Test]
     public function deletePassesOrphanCleanupReasonExactly(): void
@@ -869,7 +873,7 @@ final class VaultCleanupOrphansCommandTest extends TestCase
         $this->vaultService
             ->expects(self::once())
             ->method('delete')
-            ->with($uuid, 'Orphan cleanup');
+            ->with($uuid, self::DELETE_REASON);
 
         $this->commandTester->setInputs(['yes']);
         $this->commandTester->execute([]);
@@ -1219,7 +1223,7 @@ final class VaultCleanupOrphansCommandTest extends TestCase
     }
 
     /**
-     * Kill ConcatOperandRemoval on 'Cleanup cancelled' message.
+     * Kill ConcatOperandRemoval on self::MSG_CANCELLED message.
      */
     #[Test]
     public function displaysCancelledMessageOnNoConfirmation(): void
@@ -1239,7 +1243,7 @@ final class VaultCleanupOrphansCommandTest extends TestCase
         $exitCode = $this->commandTester->execute([]);
 
         self::assertSame(0, $exitCode);
-        self::assertStringContainsString('Cleanup cancelled', $this->commandTester->getDisplay());
+        self::assertStringContainsString(self::MSG_CANCELLED, $this->commandTester->getDisplay());
         // delete must NOT be called.
         $this->vaultService->expects(self::never())->method('delete');
     }
