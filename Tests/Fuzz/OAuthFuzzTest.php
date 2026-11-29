@@ -231,32 +231,36 @@ final class OAuthFuzzTest extends TestCase
     // -----------------------------------------------------------------------
 
     /**
-     * @return array<string, array{DateTimeImmutable, int, bool}>
+     * The expiry relative to the moment the case runs. PHPUnit builds every provider before the
+     * first test, so a DateTimeImmutable built here was already older by the time a slow suite
+     * reached the case, and "+60 seconds" counted as expired after a minute.
+     *
+     * @return array<string, array{string, int, bool}>
      */
     public static function tokenExpiryProvider(): array
     {
         return [
-            'far past no buffer'             => [new DateTimeImmutable('-1 year'), 0, true],
-            'far past large buffer'          => [new DateTimeImmutable('-1 year'), 86400, true],
-            'just expired'                   => [new DateTimeImmutable('-1 second'), 0, true],
-            'now'                            => [new DateTimeImmutable('now'), 0, true],
-            'just in future no buffer'       => [new DateTimeImmutable('+60 seconds'), 0, false],
-            'far future no buffer'           => [new DateTimeImmutable('+1 year'), 0, false],
-            'far future large buffer'        => [new DateTimeImmutable('+1 year'), 86400, false],
-            'in future but buffer covers it' => [new DateTimeImmutable('+10 seconds'), 60, true],
-            'negative buffer future token'   => [new DateTimeImmutable('+10 seconds'), -60, false],
-            'php int max buffer'             => [new DateTimeImmutable('+1 year'), PHP_INT_MAX, true],
+            'far past no buffer'             => ['-1 year', 0, true],
+            'far past large buffer'          => ['-1 year', 86400, true],
+            'just expired'                   => ['-1 second', 0, true],
+            'now'                            => ['now', 0, true],
+            'just in future no buffer'       => ['+60 seconds', 0, false],
+            'far future no buffer'           => ['+1 year', 0, false],
+            'far future large buffer'        => ['+1 year', 86400, false],
+            'in future but buffer covers it' => ['+10 seconds', 60, true],
+            'negative buffer future token'   => ['+10 seconds', -60, false],
+            'php int max buffer'             => ['+1 year', PHP_INT_MAX, true],
         ];
     }
 
     #[Test]
     #[DataProvider('tokenExpiryProvider')]
-    public function oauthTokenExpiryBehaves(DateTimeImmutable $expiresAt, int $buffer, bool $expectedExpired): void
+    public function oauthTokenExpiryBehaves(string $expiresIn, int $buffer, bool $expectedExpired): void
     {
         $token = new OAuthToken(
             accessToken: 'test-token',
             tokenType: 'Bearer',
-            expiresAt: $expiresAt,
+            expiresAt: new DateTimeImmutable($expiresIn),
         );
 
         self::assertSame(
