@@ -39,6 +39,7 @@ use function sprintf;
  *   vendor/bin/typo3 vault:cleanup-orphans --dry-run
  *   vendor/bin/typo3 vault:cleanup-orphans --retention-days=30
  *   vendor/bin/typo3 vault:cleanup-orphans
+ *   vendor/bin/typo3 vault:cleanup-orphans --force   (unattended, e.g. cron)
  */
 #[AsCommand(
     name: 'vault:cleanup-orphans',
@@ -81,6 +82,12 @@ final class VaultCleanupOrphansCommand extends Command
                 InputOption::VALUE_REQUIRED,
                 'Number of secrets to check per batch',
                 100,
+            )
+            ->addOption(
+                'force',
+                'f',
+                InputOption::VALUE_NONE,
+                'Delete without the confirmation prompt (for unattended runs)',
             );
     }
 
@@ -122,10 +129,23 @@ final class VaultCleanupOrphansCommand extends Command
             return Command::SUCCESS;
         }
 
-        if (!$io->confirm(sprintf('Delete %d orphaned secrets?', $orphanCount), false)) {
-            $io->warning('Cleanup cancelled');
+        if (!$options['force']) {
+            // Without a terminal the question is answered with its default,
+            // "no". Report that as what it is, not as a cancellation.
+            if (!$input->isInteractive()) {
+                $io->error(sprintf(
+                    'Deleted nothing: %d orphaned secrets need a confirmation, and this run cannot ask for one. Pass --force to delete them unattended.',
+                    $orphanCount,
+                ));
 
-            return Command::SUCCESS;
+                return Command::FAILURE;
+            }
+
+            if (!$io->confirm(sprintf('Delete %d orphaned secrets?', $orphanCount), false)) {
+                $io->warning('Cleanup cancelled');
+
+                return Command::SUCCESS;
+            }
         }
 
         return $this->deleteOrphans($io, $orphans);
@@ -134,7 +154,7 @@ final class VaultCleanupOrphansCommand extends Command
     /**
      * Parse CLI options into a typed shape so the main flow stays readable.
      *
-     * @return array{dryRun: bool, retentionDays: int, tableFilter: ?string, batchSize: int}
+     * @return array{dryRun: bool, force: bool, retentionDays: int, tableFilter: ?string, batchSize: int}
      */
     private function parseOptions(InputInterface $input): array
     {
@@ -144,6 +164,7 @@ final class VaultCleanupOrphansCommand extends Command
 
         return [
             'dryRun'        => (bool) $input->getOption('dry-run'),
+            'force'         => (bool) $input->getOption('force'),
             'retentionDays' => is_numeric($retentionDaysOption) ? (int) $retentionDaysOption : 0,
             'tableFilter'   => is_string($tableFilterOption) ? $tableFilterOption : null,
             'batchSize'     => is_numeric($batchSizeOption) && (int) $batchSizeOption > 0 ? (int) $batchSizeOption : 100,

@@ -1,0 +1,1 @@
+- `vault:cleanup-orphans` has a `--force` (`-f`) option that deletes without the confirmation prompt. A run without a terminal (`-n`, cron, CI) used to answer the prompt with "no", print "Cleanup cancelled" and exit 0; without `--force` it now deletes nothing, says why and exits with 1 (#588).

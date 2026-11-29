@@ -280,6 +280,84 @@ final class VaultCleanupOrphansCommandTest extends TestCase
         self::assertStringContainsString('cancelled', $this->commandTester->getDisplay());
     }
 
+    /**
+     * A run without a terminal (`-n`, cron, CI) cannot answer the question.
+     * Symfony answers it with its default, so the run used to report
+     * "Cleanup cancelled" with exit 0 and delete nothing (#588). It now says
+     * why nothing was deleted and fails.
+     */
+    #[Test]
+    public function aNonInteractiveRunWithoutForceDeletesNothingAndFails(): void
+    {
+        $this->listOneOrphan();
+        $this->vaultService->expects($this->never())->method('delete');
+
+        $exitCode = $this->commandTester->execute([], ['interactive' => false]);
+
+        self::assertSame(1, $exitCode);
+        $display = $this->commandTester->getDisplay();
+        self::assertStringContainsString('--force', $display);
+        self::assertStringNotContainsString('Cleanup cancelled', $display);
+    }
+
+    #[Test]
+    public function forceDeletesTheOrphansInANonInteractiveRun(): void
+    {
+        $this->listOneOrphan();
+        $this->vaultService
+            ->expects($this->once())
+            ->method('delete')
+            ->with(self::IDENTIFIER, 'Orphan cleanup');
+
+        $exitCode = $this->commandTester->execute(['--force' => true], ['interactive' => false]);
+
+        self::assertSame(0, $exitCode);
+        self::assertStringContainsString('Successfully deleted 1 orphaned secrets', $this->commandTester->getDisplay());
+    }
+
+    /**
+     * With --force the question is not asked: the "no" queued for it is
+     * never read.
+     */
+    #[Test]
+    public function forceSkipsTheQuestionInAnInteractiveRun(): void
+    {
+        $this->listOneOrphan();
+        $this->vaultService->expects($this->once())->method('delete');
+
+        $this->commandTester->setInputs(['no']);
+        $exitCode = $this->commandTester->execute(['--force' => true]);
+
+        self::assertSame(0, $exitCode);
+        self::assertStringNotContainsString('Delete 1 orphaned secrets?', $this->commandTester->getDisplay());
+    }
+
+    #[Test]
+    public function aDryRunWithForceDeletesNothing(): void
+    {
+        $this->listOneOrphan();
+        $this->vaultService->expects($this->never())->method('delete');
+
+        $exitCode = $this->commandTester->execute(['--dry-run' => true, '--force' => true], ['interactive' => false]);
+
+        self::assertSame(0, $exitCode);
+        self::assertStringContainsString('would be deleted', $this->commandTester->getDisplay());
+    }
+
+    #[Test]
+    public function hasForceOptionWithoutValue(): void
+    {
+        $command = new VaultCleanupOrphansCommand(
+            $this->vaultService,
+            new OrphanReferenceChecker($this->connectionPool),
+        );
+
+        $definition = $command->getDefinition();
+        self::assertTrue($definition->hasOption('force'));
+        self::assertSame('f', $definition->getOption('force')->getShortcut());
+        self::assertFalse($definition->getOption('force')->acceptValue());
+    }
+
     #[Test]
     public function handlesMigrationSourceSecrets(): void
     {
@@ -1190,6 +1268,22 @@ final class VaultCleanupOrphansCommandTest extends TestCase
 
         self::assertSame(0, $exitCode);
         self::assertStringContainsString(self::MSG_NO_ORPHANS, $this->commandTester->getDisplay());
+    }
+
+    /**
+     * One linked secret, 30 days old, whose record is gone.
+     */
+    private function listOneOrphan(): void
+    {
+        $this->vaultService->method('list')->willReturn([
+            $this->createSecretMetadata(
+                self::IDENTIFIER,
+                time() - 86400 * 30,
+                ['source' => 'tca_field', 'table' => 'tx_myext', 'field' => 'api_key', 'uid' => 1],
+            ),
+        ]);
+
+        $this->mockRecordDoesNotExist();
     }
 
     private function mockRecordExists(int $uid, bool $exists): void
