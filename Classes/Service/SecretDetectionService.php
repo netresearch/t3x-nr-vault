@@ -303,6 +303,11 @@ final class SecretDetectionService implements SecretDetectionServiceInterface
                     ->where(
                         $sampleQuery->expr()->isNotNull($columnName),
                         $sampleQuery->expr()->neq($columnName, $sampleQuery->createNamedParameter('')),
+                        // Values shaped like a UUID v7 identifier, the filter
+                        // vault:migrate-field uses, would fill the sample
+                        // without counting: hidden rows that hold identifiers
+                        // must not hide a visible row's plaintext.
+                        $sampleQuery->expr()->notLike($columnName, $sampleQuery->createNamedParameter('________-____-7___-____-____________')),
                     )
                     ->setMaxResults(5)
                     ->executeQuery()

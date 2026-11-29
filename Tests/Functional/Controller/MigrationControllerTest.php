@@ -470,6 +470,28 @@ final class MigrationControllerTest extends AbstractVaultFunctionalTestCase
     }
 
     /**
+     * The scan judges a column by a sample of five values. Hidden rows now
+     * count, so five hidden rows holding identifiers must not fill the
+     * sample and hide the plaintext of a visible row.
+     */
+    #[Test]
+    public function identifiersInHiddenRowsDoNotHidePlaintextFromTheScan(): void
+    {
+        $this->createMigrationFixtureTable();
+        $this->registerFixtureTca();
+        $connection = $this->get(ConnectionPool::class)->getConnectionForTable(self::FIXTURE_TABLE);
+        for ($i = 0; $i < 5; ++$i) {
+            $connection->insert(self::FIXTURE_TABLE, [self::SECOND_COLUMN => IdentifierValidator::generateUuid(), 'hidden' => 1]);
+        }
+
+        $connection->insert(self::FIXTURE_TABLE, [self::SECOND_COLUMN => 'visible-plaintext']);
+
+        $findings = $this->get(SecretDetectionServiceInterface::class)->scan();
+
+        self::assertArrayHasKey('database:' . self::FIXTURE_TABLE . '.' . self::SECOND_COLUMN, $findings);
+    }
+
+    /**
      * Invoke the private `MigrationController::migrateColumn()` via reflection.
      * The full backend-module render path (`handleRequest`/`configureAction`)
      * needs a module routing attribute on the request that functional tests do
