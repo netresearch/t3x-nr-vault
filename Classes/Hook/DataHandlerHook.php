@@ -1483,16 +1483,15 @@ final class DataHandlerHook
             return null;
         }
 
-        $workspace = $dataHandler instanceof DataHandler ? $this->workspaceOf($dataHandler) : 0;
-        if ($workspace > 0 && $this->isWorkspaceAware($table)) {
-            $parentVersion = $this->workspaceVersionOf($table, $parentUid, $workspace);
-            $versionValue  = $parentVersion[$fieldName] ?? null;
-            if (is_string($versionValue)) {
-                return $versionValue;
-            }
-        }
+        $workspace     = $dataHandler instanceof DataHandler ? $this->workspaceOf($dataHandler) : 0;
+        $parentVersion = $workspace > 0 && $this->isWorkspaceAware($table)
+            ? $this->workspaceVersionOf($table, $parentUid, $workspace)
+            : null;
+        $versionValue = $parentVersion[$fieldName] ?? null;
 
-        return $this->translationSharedSecretResolver->readColumn($table, $parentUid, $fieldName);
+        return is_string($versionValue)
+            ? $versionValue
+            : $this->translationSharedSecretResolver->readColumn($table, $parentUid, $fieldName);
     }
 
     /**
