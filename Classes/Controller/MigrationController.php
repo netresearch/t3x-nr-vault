@@ -40,6 +40,7 @@ use TYPO3\CMS\Core\Page\PageRenderer;
 use TYPO3\CMS\Core\Type\ContextualFeedbackSeverity;
 
 use function assert;
+use function hash_equals;
 use function implode;
 use function in_array;
 use function is_array;
@@ -517,7 +518,7 @@ final readonly class MigrationController
             // store would overwrite the previous row's secret, and the record
             // link would name only the last row, so orphan cleanup could
             // delete a secret the other rows still hold.
-            if (!str_contains($identifierPattern, '{uid}') && $this->countRowsToMigrate($rows, $column) > 1) {
+            if (!str_contains($identifierPattern, '{uid}') && $this->countRowsToMigrate($rows, $column, $identifierPattern) > 1) {
                 return MigrationResult::error($table, $column, 'The identifier pattern must contain {uid} to migrate more than one row');
             }
 
@@ -574,7 +575,12 @@ final readonly class MigrationController
 
     /**
      * Store one row's value under its identifier and write the identifier
-     * into the column. A value that is already a vault identifier is skipped.
+     * into the column. A row that is migrated already is skipped: its value
+     * is a vault identifier (UUID v7, `%vault(...)%`), or the identifier the
+     * pattern gives this row, which an earlier run wrote. The pattern
+     * identifier, `{table}__{column}__{uid}` by default, is no format
+     * IdentifierValidator recognises, so without the second check a re-run
+     * would take it for the row's plaintext (#594).
      *
      * @param array<string, mixed> $row
      *
@@ -590,7 +596,7 @@ final readonly class MigrationController
         $identifier = str_replace('{uid}', (string) $uid, $identifierPattern);
         $label      = sprintf('%s (uid %d)', $identifier, $uid);
 
-        if (IdentifierValidator::looksLikeVaultIdentifier($value)) {
+        if (IdentifierValidator::looksLikeVaultIdentifier($value) || hash_equals($identifier, $value)) {
             return ['outcome' => self::ROW_SKIPPED, 'label' => $label];
         }
 
@@ -641,17 +647,21 @@ final readonly class MigrationController
     }
 
     /**
-     * The rows migrateColumn() would store: those whose value is not a vault
-     * identifier yet.
+     * The rows migrateColumn() would store: those that are not migrated yet,
+     * by the same test as migrateRow().
      *
      * @param list<array<string, mixed>> $rows
      */
-    private function countRowsToMigrate(array $rows, string $column): int
+    private function countRowsToMigrate(array $rows, string $column, string $identifierPattern): int
     {
         $count = 0;
         foreach ($rows as $row) {
-            $value = $row[$column] ?? '';
-            if (is_string($value) && !IdentifierValidator::looksLikeVaultIdentifier($value)) {
+            $uidVal = $row['uid'] ?? 0;
+            $uid    = is_numeric($uidVal) ? (int) $uidVal : 0;
+            $value  = $row[$column] ?? '';
+            if (is_string($value)
+                && !IdentifierValidator::looksLikeVaultIdentifier($value)
+                && !hash_equals(str_replace('{uid}', (string) $uid, $identifierPattern), $value)) {
                 ++$count;
             }
         }
