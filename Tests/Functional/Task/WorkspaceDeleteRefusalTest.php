@@ -102,9 +102,9 @@ final class WorkspaceDeleteRefusalTest extends AbstractVaultFunctionalTestCase
 
     /**
      * A modified version that holds a secret of its own, deleted by its own
-     * uid. Either way the version row and its secret stay: TYPO3 14 turns it
-     * into a delete placeholder, and on 13.4 the refused secret delete
-     * cancels the discard.
+     * uid. Either way the version row and its secret stay: TYPO3 14.3.11 and
+     * later turn it into a delete placeholder; 13.4 and 14.3 before 14.3.11
+     * discard it, and the refused secret delete cancels the discard.
      */
     #[Test]
     public function aDeletedModifiedVersionKeepsASecretTheUserMayNotDelete(): void
@@ -133,9 +133,43 @@ final class WorkspaceDeleteRefusalTest extends AbstractVaultFunctionalTestCase
             $this->getConnectionPool()->getConnectionForTable('tx_nrvault_secret')->count('*', 'tx_nrvault_secret', ['identifier' => $identifier, 'deleted' => 1]),
             'The secret must be kept',
         );
-        if ((new Typo3Version())->getMajorVersion() >= 14) {
-            self::assertSame(2, (int) $connection->select(['t3ver_state'], self::TABLE, ['uid' => $versionUid])->fetchOne(), 'TYPO3 14 makes the version a delete placeholder');
+        if (version_compare((new Typo3Version())->getVersion(), '14.3.11', '>=')) {
+            self::assertSame(2, (int) $connection->select(['t3ver_state'], self::TABLE, ['uid' => $versionUid])->fetchOne(), 'TYPO3 14.3.11 and later make the version a delete placeholder');
         }
+    }
+
+    /**
+     * A delete of the live record whose version is already a delete
+     * placeholder discards that placeholder. A secret only the placeholder
+     * holds, which the user may not delete, cancels the command before core
+     * discards anything, and the live record keeps its own secret.
+     */
+    #[Test]
+    public function aDiscardedDeletePlaceholderKeepsASecretTheUserMayNotDelete(): void
+    {
+        $this->grantDeleteOperation();
+        $liveId     = $this->seedSecret(owner: 1);
+        $versionId  = $this->seedSecret(owner: 2);
+        $connection = $this->getConnectionPool()->getConnectionForTable(self::TABLE);
+        $connection->insert(self::TABLE, ['pid' => 1, 'title' => 'Live record', 'api_key' => $liveId]);
+
+        $liveUid = (int) $connection->lastInsertId();
+        $connection->insert(self::TABLE, [
+            'pid'         => 1,
+            'title'       => 'Workspace record',
+            'api_key'     => $versionId,
+            't3ver_wsid'  => self::WORKSPACE,
+            't3ver_oid'   => $liveUid,
+            't3ver_state' => 2,
+        ]);
+        $versionUid = (int) $connection->lastInsertId();
+
+        $this->deleteInWorkspace($liveUid);
+
+        $secrets = $this->getConnectionPool()->getConnectionForTable('tx_nrvault_secret');
+        self::assertSame(1, $connection->count('*', self::TABLE, ['uid' => $versionUid]), 'The placeholder must be kept');
+        self::assertSame(0, $secrets->count('*', 'tx_nrvault_secret', ['identifier' => $versionId, 'deleted' => 1]), 'The secret of the placeholder must be kept');
+        self::assertSame(0, $secrets->count('*', 'tx_nrvault_secret', ['identifier' => $liveId, 'deleted' => 1]), 'The live secret must be kept');
     }
 
     private function deleteInWorkspace(int $uid): void

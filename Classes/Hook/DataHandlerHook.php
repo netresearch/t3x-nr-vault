@@ -365,8 +365,12 @@ final class DataHandlerHook
         // In a workspace core never deletes a live row of a workspace-aware
         // table: a delete of the live record, or of its modified version,
         // turns that version into a delete placeholder, and the live record
-        // keeps its secret until the deletion is published (#590).
+        // keeps its secret until the deletion is published (#590). A live
+        // record whose version is already a placeholder has that version
+        // discarded instead; its own secrets are checked before core does it.
         if ($this->deleteMakesAPlaceholder($table, $record, $dataHandler)) {
+            $this->preflightDiscardOfVersion($table, $record, $vaultFields, $dataHandler);
+
             return;
         }
 
@@ -663,13 +667,53 @@ final class DataHandlerHook
     }
 
     /**
+     * A delete of a live record whose version in the user's workspace is
+     * already a placeholder (a delete or move placeholder) makes core discard
+     * that version. Assert the delete of every secret only the version holds
+     * before core does it, and cancel the command when one is refused; the
+     * discard settle step deletes them once the version is gone.
+     *
+     * @param array<string, mixed> $record
+     * @param list<string>         $vaultFields
+     */
+    private function preflightDiscardOfVersion(string $table, array $record, array $vaultFields, DataHandler $dataHandler): void
+    {
+        $liveUid         = $record['uid'] ?? null;
+        $recordWorkspace = $record['t3ver_wsid'] ?? 0;
+        $version         = is_numeric($liveUid) && is_numeric($recordWorkspace) && (int) $recordWorkspace === 0
+            ? $this->workspaceVersionOf($table, (int) $liveUid, $this->workspaceOf($dataHandler))
+            : null;
+        $state = $version['t3ver_state'] ?? 0;
+        if ($version === null || !is_numeric($state) || (int) $state === 0 || !is_numeric($version['uid'] ?? null)) {
+            return;
+        }
+
+        foreach ($vaultFields as $fieldName) {
+            $identifier = $version[$fieldName] ?? '';
+            if (!is_string($identifier) || $identifier === '' || $identifier === ($record[$fieldName] ?? null)
+                || $this->isIdentifierReferencedElsewhere($table, $fieldName, $identifier, (int) $version['uid'])
+            ) {
+                continue;
+            }
+
+            try {
+                $this->vaultService->assertDeletable($identifier);
+            } catch (Throwable $e) {
+                $this->cancelRecordDeletion($table, (int) $liveUid, $fieldName, $identifier, $e, $dataHandler, self::NOTHING_DELETED_NOTICE);
+
+                return;
+            }
+        }
+    }
+
+    /**
      * Does a delete command for this row, in the DataHandler user's
      * workspace, make core keep the live record behind a delete placeholder?
      * The rule follows `DataHandler::deleteAction()`: a live row always does;
-     * a modified version of the user's workspace does from TYPO3 14 on, which
-     * deletes its live record instead. Any other workspace row, and on 13.4
-     * every workspace row, is discarded: its own secrets go with it, behind
-     * the same preflight as a live delete.
+     * a modified version of the user's workspace does from TYPO3 14.3.11 on,
+     * which deletes its live record instead. Any other workspace row, and on
+     * 13.4 and 14.3 before 14.3.11 every workspace row, is discarded: its own
+     * secrets go with it, behind the same preflight as a live delete.
      *
      * @param array<string, mixed> $record
      */
@@ -688,7 +732,7 @@ final class DataHandlerHook
         $liveUid      = $record['t3ver_oid'] ?? 0;
         $versionState = $record['t3ver_state'] ?? 0;
 
-        return (new Typo3Version())->getMajorVersion() >= 14
+        return version_compare((new Typo3Version())->getVersion(), '14.3.11', '>=')
             && (int) $recordWorkspace === $workspace
             && is_numeric($liveUid) && (int) $liveUid > 0
             && is_numeric($versionState) && (int) $versionState === 0;

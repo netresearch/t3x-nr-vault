@@ -892,15 +892,16 @@ final class DataHandlerHookTest extends TestCase
 
     /**
      * A modified version of the user's workspace stands in for its live
-     * record: TYPO3 14 deletes the live record, which turns the version into
-     * a delete placeholder, so the secrets stay. TYPO3 13.4 discards the
-     * version instead, so its secrets go behind the preflight.
+     * record: TYPO3 14.3.11 and later delete the live record, which turns the
+     * version into a delete placeholder, so the secrets stay. TYPO3 13.4 and
+     * 14.3 before 14.3.11 discard the version, so its secrets go behind the
+     * preflight.
      */
     #[Test]
     public function aDeleteOfAModifiedVersionFollowsCoresPath(): void
     {
         $this->mockWorkspaceDeleteOf(['uid' => 43, 't3ver_wsid' => 1, 't3ver_oid' => 42, 't3ver_state' => 0, 'api_key' => self::EXISTING_UUID]);
-        $expected = (new Typo3Version())->getMajorVersion() >= 14 ? self::never() : self::once();
+        $expected = version_compare((new Typo3Version())->getVersion(), '14.3.11', '>=') ? self::never() : self::once();
         $this->vaultService->expects($expected)->method('assertDeletable');
 
         $this->subject->processCmdmap_preProcess('delete', 'tx_test', 43, null, $this->dataHandler, false);
