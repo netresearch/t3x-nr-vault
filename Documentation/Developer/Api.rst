@@ -589,7 +589,8 @@ Discarding a workspace version deletes a secret entered on that version once no 
 A version that shares the live record's secret therefore leaves it alone.
 A version starts with the live record's identifier. Writing its vault field stores a new secret for the version whenever another row holds the submitted identifier, and clearing the field only empties the version's field, so the live secret changes only through publishing.
 A translation that shares the default record's secret (``l10n_mode = exclude``) shares the version's new secret in the workspace.
-Publishing deletes the secret the live record held before once no row holds it any more.
+Publishing deletes the secret the live record held before once no row holds it any more; the delete runs with the vault rights of the user who publishes, and a refused delete is logged and leaves the secret.
+Publish or discard a record together with its translations: publishing only one of them leaves the live default record and its translation on different secrets for a shared field.
 FlexForm vault fields do not get their own secret in a workspace yet (see `#604 <https://github.com/netresearch/t3x-nr-vault/issues/604>`__).
 A record soft-deleted by a cascade (a page delete, inline children, translations) or by publishing a delete placeholder keeps its secret, so a restore from the recycler finds it.
 A record deleted by its own delete command loses its secret at once, unless one of its workspace versions shares the identifier (see `#596 <https://github.com/netresearch/t3x-nr-vault/issues/596>`__).

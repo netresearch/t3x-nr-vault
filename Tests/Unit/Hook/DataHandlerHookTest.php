@@ -1181,11 +1181,12 @@ final class DataHandlerHookTest extends TestCase
 
     /**
      * A write in a workspace whose holder lookup fails cannot tell whether
-     * the live record holds the submitted identifier, so the version gets a
-     * new secret instead of rotating one another row may hold (#589).
+     * another row holds the submitted identifier. Neither a rotate nor a new
+     * secret is safe then: the field is left out and the editor is told
+     * (#589).
      */
     #[Test]
-    public function aWorkspaceWriteGetsANewSecretWhenTheHolderLookupFails(): void
+    public function aWorkspaceWriteIsLeftOutWhenTheHolderLookupFails(): void
     {
         $this->mockTcaSchemaForTable('tx_test', [
             'api_key' => ['type' => 'input', 'renderType' => 'vaultSecret'],
@@ -1193,13 +1194,22 @@ final class DataHandlerHookTest extends TestCase
         $GLOBALS['TCA']['tx_test']['ctrl']['versioningWS'] = true;
         $this->dataHandler->BE_USER                        = $this->backendUserIn(1);
         $this->connectionPool->method('getConnectionForTable')->willThrowException(new RuntimeException('db down', 1795200001));
+        $this->dataHandler->expects(self::once())->method('log')->with(
+            'tx_test',
+            7,
+            2,
+            null,
+            1,
+            self::stringContains('The submitted value was not saved'),
+        );
+        $this->vaultService->expects(self::never())->method('rotate');
+        $this->vaultService->expects(self::never())->method('store');
 
         $fieldArray = ['api_key' => ['value' => 'rotated', '_vault_identifier' => self::EXISTING_UUID, '_vault_checksum' => 'checksum']];
         $this->subject->processDatamap_preProcessFieldArray($fieldArray, 'tx_test', 7, $this->dataHandler);
+        $this->subject->processDatamap_afterDatabaseOperations('update', 'tx_test', 7, $fieldArray, $this->dataHandler);
 
-        self::assertIsString($fieldArray['api_key']);
-        self::assertMatchesRegularExpression(self::UUID_PATTERN, $fieldArray['api_key']);
-        self::assertNotSame(self::EXISTING_UUID, $fieldArray['api_key'], 'The version must not write to the submitted identifier');
+        self::assertArrayNotHasKey('api_key', $fieldArray, 'The field must not be written');
     }
 
     /**

@@ -310,6 +310,40 @@ final class WorkspaceVersionVaultSecretTest extends AbstractVaultFunctionalTestC
     }
 
     /**
+     * The translation's version follows the default record's version, so it
+     * is no other holder of the version's own secret: a second edit rotates
+     * that secret instead of giving the version yet another one and leaving
+     * the first behind with no row holding it.
+     */
+    #[Test]
+    public function editingATranslatedVersionAgainRotatesItsOwnSecret(): void
+    {
+        $actionService = new ActionService();
+        $vaultService  = $this->get(VaultServiceInterface::class);
+        $liveValue     = 'live-' . bin2hex(random_bytes(8));
+        $firstValue    = 'first-' . bin2hex(random_bytes(8));
+        $secondValue   = 'second-' . bin2hex(random_bytes(8));
+
+        $created     = $actionService->createNewRecord(self::TRANSLATED_TABLE, 1, ['title' => 'Default record', 'api_token' => $liveValue]);
+        $createdUids = $created[self::TRANSLATED_TABLE] ?? null;
+        self::assertIsArray($createdUids);
+        $defaultUid = $createdUids[0] ?? null;
+        self::assertIsInt($defaultUid);
+        $liveId = $this->tokenOf($defaultUid);
+        $actionService->localizeRecord(self::TRANSLATED_TABLE, $defaultUid, 1);
+
+        $GLOBALS['BE_USER']->setWorkspace(self::WORKSPACE);
+        $actionService->modifyRecord(self::TRANSLATED_TABLE, $defaultUid, ['api_token' => $this->changedValue($firstValue, $liveId, $liveValue)]);
+        $defaultVersionUid = $this->versionUidOf($defaultUid, self::TRANSLATED_TABLE);
+        $versionId         = $this->tokenOf($defaultVersionUid);
+        $actionService->modifyRecord(self::TRANSLATED_TABLE, $defaultVersionUid, ['api_token' => $this->changedValue($secondValue, $versionId, $firstValue)]);
+
+        self::assertSame($versionId, $this->tokenOf($defaultVersionUid), 'The version keeps its own identifier');
+        self::assertSame($secondValue, $vaultService->retrieve($versionId), 'The secret of the version is rotated');
+        self::assertSame($liveValue, $vaultService->retrieve($liveId), self::LIVE_KEEPS_SECRET);
+    }
+
+    /**
      * @param array<string, mixed> $values
      */
     private function createLiveRecord(ActionService $actionService, array $values): int

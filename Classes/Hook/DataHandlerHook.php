@@ -237,9 +237,19 @@ final class DataHandlerHook
             // the version gets a secret of its own instead, and a clear only
             // empties the version's field.
             unset($this->sharedIdentifiers[$table][$id][$fieldName]);
-            $heldValue = $pending->isNew
-                ? null
-                : $this->valueOfSharedWorkspaceWrite($table, $fieldName, $id, $pending->identifier, $dataHandler);
+
+            try {
+                $heldValue = $pending->isNew
+                    ? null
+                    : $this->valueOfSharedWorkspaceWrite($table, $fieldName, $id, $pending->identifier, $dataHandler);
+            } catch (Throwable $e) {
+                // Without the holders neither a rotate nor a new secret is
+                // safe: leave the field and its secret as they are.
+                unset($fieldArray[$fieldName]);
+                $this->logUnresolvedWorkspaceWrite($table, $id, $fieldName, $pending->identifier, $e, $dataHandler);
+                continue;
+            }
+
             if ($heldValue !== null) {
                 if ($pending->value === '') {
                     $fieldArray[$fieldName] = '';
@@ -872,8 +882,11 @@ final class DataHandlerHook
      * workspace row holds now (the live row's for a version core has yet to
      * create, since it copies that row), the rollback value of a failed
      * store. Only in a workspace and for a workspace-aware table: there core
-     * never writes a live row. A lookup that fails answers '', so the version
-     * gets a new secret rather than rotating one another row may hold.
+     * never writes a live row. A failing lookup throws.
+     *
+     * The workspace versions of the record's translations do not count for a
+     * field they share with it (`l10n_mode = exclude`): they follow the
+     * record's identifier, so they hold the version's own secret too.
      */
     private function valueOfSharedWorkspaceWrite(
         string $table,
@@ -887,62 +900,78 @@ final class DataHandlerHook
             return null;
         }
 
-        try {
-            $target = $this->workspaceWriteTarget($table, $fieldName, (int) $id, $workspace);
-            $shared = $target !== null && $this->countOtherHolders($table, $fieldName, $identifier, $target['uid']) > 0;
-
-            return $shared ? $target['value'] : null;
-        } catch (Throwable) {
-            return '';
+        $target = $this->workspaceWriteTarget($table, $fieldName, (int) $id, $workspace);
+        if ($target === null) {
+            return null;
         }
+
+        $followers = in_array($fieldName, $this->getTranslationSharedFields($table), true)
+            ? ['workspace' => $workspace, 'parent' => $target['liveUid']]
+            : null;
+
+        return $this->countOtherHolders($table, $fieldName, $identifier, $target['uid'], $followers) > 0 ? $target['value'] : null;
     }
 
     /**
      * The workspace row a write of $uid ends up in, and what its field holds
      * now; uid 0 for a version core has yet to create from the live row.
      *
-     * @return array{uid: int, value: string}|null null when $uid has no row
+     * @return array{uid: int, liveUid: int, value: string}|null null when $uid has no row
      */
     private function workspaceWriteTarget(string $table, string $fieldName, int $uid, int $workspace): ?array
     {
         $record = $this->connectionPool
             ->getConnectionForTable($table)
-            ->select(['t3ver_wsid', $fieldName], $table, ['uid' => $uid])
+            ->select(['t3ver_wsid', 't3ver_oid', $fieldName], $table, ['uid' => $uid])
             ->fetchAssociative();
         if ($record === false) {
             return null;
         }
 
         $recordWorkspace = $record['t3ver_wsid'] ?? 0;
-        $target          = is_numeric($recordWorkspace) && (int) $recordWorkspace > 0
+        $isWorkspaceRow  = is_numeric($recordWorkspace) && (int) $recordWorkspace > 0;
+        $liveUid         = $record['t3ver_oid'] ?? 0;
+        $target          = $isWorkspaceRow
             ? ['uid' => $uid] + $record
             : $this->workspaceVersionOf($table, $uid, $workspace) ?? ['uid' => 0] + $record;
         $targetUid = $target['uid'] ?? 0;
         $value     = $target[$fieldName] ?? '';
 
         return [
-            'uid'   => is_numeric($targetUid) ? (int) $targetUid : 0,
-            'value' => is_string($value) ? $value : '',
+            'uid'     => is_numeric($targetUid) ? (int) $targetUid : 0,
+            'liveUid' => $isWorkspaceRow && is_numeric($liveUid) && (int) $liveUid > 0 ? (int) $liveUid : $uid,
+            'value'   => is_string($value) ? $value : '',
         ];
     }
 
     /**
      * The rows of the table other than $targetUid whose field holds the
-     * identifier, soft-deleted rows and other versions included.
+     * identifier, soft-deleted rows and other versions included; with
+     * $followers, not the workspace versions of the record's translations.
+     *
+     * @param array{workspace: int, parent: int}|null $followers
      */
-    private function countOtherHolders(string $table, string $fieldName, string $identifier, int $targetUid): int
+    private function countOtherHolders(string $table, string $fieldName, string $identifier, int $targetUid, ?array $followers): int
     {
         $queryBuilder = $this->connectionPool->getQueryBuilderForTable($table);
         $queryBuilder->getRestrictions()->removeAll();
-        $count = $queryBuilder
+        $queryBuilder
             ->count('uid')
             ->from($table)
             ->where(
                 $queryBuilder->expr()->eq($fieldName, $queryBuilder->createNamedParameter($identifier)),
                 $queryBuilder->expr()->neq('uid', $queryBuilder->createNamedParameter($targetUid, Connection::PARAM_INT)),
-            )
-            ->executeQuery()
-            ->fetchOne();
+            );
+
+        $parentField = $this->vaultFieldResolver->getTranslationParentField($table);
+        if ($followers !== null && $followers['parent'] > 0 && $parentField !== null) {
+            $queryBuilder->andWhere($queryBuilder->expr()->or(
+                $queryBuilder->expr()->neq('t3ver_wsid', $queryBuilder->createNamedParameter($followers['workspace'], Connection::PARAM_INT)),
+                $queryBuilder->expr()->neq($parentField, $queryBuilder->createNamedParameter($followers['parent'], Connection::PARAM_INT)),
+            ));
+        }
+
+        $count = $queryBuilder->executeQuery()->fetchOne();
 
         // Anything but a count proves nothing: count it as a holder.
         return is_numeric($count) ? (int) $count : 1;
@@ -1556,6 +1585,39 @@ final class DataHandlerHook
             null,
             1,
             'Vault field "' . $fieldName . '" is not editable for this user (TSconfig vault.permissions): the submitted value was discarded and the stored secret left unchanged.',
+        );
+    }
+
+    /**
+     * Record a vault field write in a workspace that was left out because the
+     * rows holding the submitted identifier could not be looked up. Logged
+     * with an error severity, so the editor sees that the value was not saved.
+     */
+    private function logUnresolvedWorkspaceWrite(
+        string $table,
+        string|int $id,
+        string $fieldName,
+        string $identifier,
+        Throwable $error,
+        ?DataHandler $dataHandler,
+    ): void {
+        $uid         = is_numeric($id) ? (int) $id : 0;
+        $userMessage = $this->failureReporter->report($error, [
+            'table'      => $table,
+            'field'      => $fieldName,
+            'uid'        => $uid,
+            'identifier' => $identifier,
+            'operation'  => 'workspace_holder_lookup',
+        ]);
+
+        /** @phpstan-ignore method.internal */
+        $dataHandler?->log(
+            $table,
+            $uid,
+            2,
+            null,
+            1,
+            'Vault error for field "' . $fieldName . '": ' . $userMessage . ' The submitted value was not saved and the stored secret was left unchanged.',
         );
     }
 
