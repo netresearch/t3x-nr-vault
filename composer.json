@@ -89,7 +89,7 @@
                 "providesPackages": {}
             },
             "extension-key": "nr_vault",
-            "version": "1.11.0",
+            "version": "1.12.0",
             "web-dir": ".Build/web"
         },
         "branch-alias": {

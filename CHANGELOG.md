@@ -9,6 +9,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-11-29
+
+### Upgrading from 1.11
+
+- Only secrets created after this update carry the record link the orphan cleanup reads. Secrets created earlier through TCA or FlexForm fields, record copies or migrations stay invisible to `vault:cleanup-orphans` and the scheduler task; no upgrade step adds the link, because that would make existing secrets eligible for deletion. `vault:migrate-field` with `--uid-field` set to a column other than `uid` stores no record link (#565).
+- AWS Secrets Manager adapter: add `secretsmanager:UpdateSecretVersionStage` to the IAM policy of the adapter (see the operations page). Without it everything keeps working, but taking back a failed update can overwrite a concurrent write, and every such rollback logs a warning (#567).
+
+### Added
+
+- `SecretRecordLink` (`Netresearch\NrVault\Domain\Dto`) builds the record link a caller passes as the `metadata` option of `VaultServiceInterface::store()` so that orphan cleanup can find the secret, and holds the list of sources the cleanup considers (#565).
+- `RecordLinkFactoryInterface` (`Netresearch\NrVault\Hook`) builds that link for the live record, also when given the uid of a workspace version; inject it to link a secret your extension stores. `OrphanReferenceCheckerInterface` (`Netresearch\NrVault\Service`) is the check both orphan cleanups share (#565).
+- `AwsVersionedSecretStoreInterface` with `readWithVersion()` and `restoreToVersionIfCurrent()`, which returns an `AwsRestoreOutcome` (applied, not applied, unconfirmed, other writer), implemented by the shipped `AwsSecretsManagerStore`. The AWS adapter takes a write back with the conditional stage move only when its store implements this interface and the read named a version id; a store that implements only `AwsSecretStoreInterface`, which is unchanged, keeps the read-then-write rollback (#567).
+- `VaultService::store()` takes a `mergeMetadata` option that merges entries into the stored metadata; `metadata` still replaces the map, and passing both is refused (#570).
+
+### Changed
+
+- `vault:store --metadata` on an existing secret no longer makes a separate metadata read with its own read-access check; the write check decides. With the shipped access rules a user who may write a secret may also read it, so this changes the outcome only for a custom access control service (#570).
+
+### Fixed
+
+- Secrets created through a TCA or FlexForm vault field, a record copy, `vault:migrate-field` or the migration module now store their record link under `metadata`, where the orphan cleanup reads it. Before, the callers passed the link as top-level `store()` options, which the service ignores, so the cleanup never saw these secrets (#565). The migration module writes the same keys as the other callers (`source`, `table`, `field`, `uid`) instead of `originalTable`, `originalColumn` and `originalUid`.
+- Both orphan cleanups (scheduler task and `vault:cleanup-orphans`) share one check: a linked secret is deleted once its retention period has passed and its linked record (table, uid) no longer exists, deleted rows counting as existing. Inside a workspace the vault field hooks and both migrations link the live record, not the workspace version, so publishing does not orphan the secret. A failed live-uid lookup is a vault error of that field (or, in `vault:migrate-field`, of that row) instead of aborting the save or the run; a rotate or clear does not look the uid up. With `--clear-source`, every source field that cannot be cleared after the store is listed with the stored identifier instead of aborting the run. The migration module refuses an identifier pattern without `{uid}` when more than one row would be migrated: every row would get the same identifier, each store would overwrite the previous value, and the record link would name only the last row. When the scheduler builds the task without a log manager, the task's warnings, including the orphan check's, go to the logger the scheduler sets on the task (or the check's own logger); before, they were dropped. `vault:cleanup-orphans` now keeps a secret whose table or connection it cannot resolve, as the scheduler task already did, prints a warning naming the secret and the linked record after its progress bar, and looks the table up on its own connection; both cleanups accept the same sources: `tca_field`, `flexform_field`, `record_copy`, `flexform_record_copy` and `migration` (#565).
+- The migration module no longer overwrites an existing secret when the identifier pattern gives a row an identifier that is already in use, for instance the same `{uid}` pattern on two columns. That row fails with an error naming the identifier, keeps its plaintext, and the existing secret keeps its value and record link. Before, `store()` rotated the existing secret to the new value and replaced its record link (#565).
+- Discarding a workspace version deletes the secret entered on that version once no row of the table holds the identifier any more, soft-deleted rows included: the version row is gone and no other row, such as the live record, holds it. A record soft-deleted by a cascade (a page delete, inline children, translations) or by publishing a delete placeholder keeps its secret for a restore from the recycler; a record deleted by its own delete command keeps it only when one of its workspace versions shares the identifier (#596). Orphan cleanup removes such a kept secret once the record is gone, if the secret has a record link; secrets created before the link was introduced have none and stay. A discard while no command map is processed, such as core's `cleanup:versions` command, keeps the secret. Before, the version row went away without DataHandler's delete command, so its secret stayed in the vault referenced by nothing (#565).
+- The parameters of `vault:migrate-field` and `IdentifierValidator::looksLikeVaultIdentifier()` that carry a plaintext value are `SensitiveParameter`s, so a stack trace rendered with `zend.exception_ignore_args` off does not show it. The verify page of the migration module highlights failed and erroneous rows again; the row class was printed as Fluid text (#565).
+- AWS Secrets Manager adapter: when the registry row write fails after an update of an existing secret or after an adoption of an earlier write, the rollback moves `AWSCURRENT` back to the version the adapter read before its write, with a conditional `UpdateSecretVersionStage`, instead of reading the current version and then putting the previous value back. That closes the window between the rollback's version read and its put: a version that becomes current after the adapter's write now keeps its value. (A writer already visible to that read was skipped before as well.) The adapter's read and its put are still two calls: a writer whose version lands between them is replaced by the adapter's write and not restored by the rollback. A rollback is reported as applied only when a move call succeeded; a failed move writes nothing, and the adapter logs one warning that names the secret and the reason (no move acknowledged, unconfirmed, or another writer). Without the new permission `secretsmanager:UpdateSecretVersionStage` the rollback falls back to the old read-then-write and logs a warning. Not covered, unchanged from before: the compensations of a failed audit write (create, update and the valueless completion path), and the rollback of a create, which still deletes a write that lands between the version check and the delete because AWS has no conditional delete (documented in ADR-054) (#567).
+- `vault:store --metadata` on an existing secret no longer loses a metadata change that another `VaultService` write (CLI or API) commits while the command runs: `VaultService::store()` merges the pairs inside its own locked transaction on the local storage adapter (#570). A save of the record in the backend form is not serialised with it. With the HashiCorp or AWS adapter the read and the write of one store are still not one transaction (#576).
+
 ## [1.11.0] - 2026-11-23
 
 ### Upgrading from 1.10
@@ -2416,7 +2444,8 @@ upgrading.
 - Constructor property promotion
 - Modern PHP 8.x patterns (match, named arguments, attributes)
 
-[Unreleased]: https://github.com/netresearch/t3x-nr-vault/compare/v1.11.0...HEAD
+[Unreleased]: https://github.com/netresearch/t3x-nr-vault/compare/v1.12.0...HEAD
+[1.12.0]: https://github.com/netresearch/t3x-nr-vault/compare/v1.11.0...v1.12.0
 [1.11.0]: https://github.com/netresearch/t3x-nr-vault/compare/v1.10.0...v1.11.0
 [1.10.0]: https://github.com/netresearch/t3x-nr-vault/compare/v1.9.1...v1.10.0
 [1.9.1]: https://github.com/netresearch/t3x-nr-vault/compare/v1.9.0...v1.9.1
