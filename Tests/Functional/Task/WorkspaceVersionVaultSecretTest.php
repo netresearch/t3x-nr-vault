@@ -37,6 +37,10 @@ final class WorkspaceVersionVaultSecretTest extends AbstractVaultFunctionalTestC
 
     private const WORKSPACE = 1;
 
+    private const LIVE_KEEPS_SECRET = 'The live record keeps its secret';
+
+    private const VERSION_SECRET_STORED = 'The secret of the version must be stored';
+
     /** @var list<string> */
     protected array $testExtensionsToLoad = [
         'netresearch/nr-vault',
@@ -94,7 +98,7 @@ final class WorkspaceVersionVaultSecretTest extends AbstractVaultFunctionalTestC
 
         $identifier = $this->fieldOf($versionUid);
         self::assertNotSame('', $identifier, 'The version must reference a secret');
-        self::assertSame($plaintext, $this->get(VaultServiceInterface::class)->retrieve($identifier), 'The secret of the version must be stored');
+        self::assertSame($plaintext, $this->get(VaultServiceInterface::class)->retrieve($identifier), self::VERSION_SECRET_STORED);
         self::assertSame('', $this->fieldOf($liveUid), 'The live record must stay without a secret');
     }
 
@@ -120,7 +124,7 @@ final class WorkspaceVersionVaultSecretTest extends AbstractVaultFunctionalTestC
         $versionId = $this->fieldOf($versionUid);
         self::assertSame($liveValue, $vaultService->retrieve($liveId), 'The live record keeps its secret until publish');
         self::assertNotSame($liveId, $versionId, 'The version must get a secret of its own');
-        self::assertSame($versionValue, $vaultService->retrieve($versionId), 'The secret of the version must be stored');
+        self::assertSame($versionValue, $vaultService->retrieve($versionId), self::VERSION_SECRET_STORED);
     }
 
     /**
@@ -142,7 +146,7 @@ final class WorkspaceVersionVaultSecretTest extends AbstractVaultFunctionalTestC
         self::assertSame($liveValue, $vaultService->retrieve($liveId), 'The live record keeps its secret until publish');
         self::assertSame($liveId, $this->fieldOf($liveUid), 'The live record keeps its identifier');
         self::assertNotSame($liveId, $versionId, 'The version must get a secret of its own');
-        self::assertSame($versionValue, $vaultService->retrieve($versionId), 'The secret of the version must be stored');
+        self::assertSame($versionValue, $vaultService->retrieve($versionId), self::VERSION_SECRET_STORED);
     }
 
     /**
@@ -164,7 +168,7 @@ final class WorkspaceVersionVaultSecretTest extends AbstractVaultFunctionalTestC
 
         self::assertSame($versionId, $this->fieldOf($versionUid), 'The version keeps its own identifier');
         self::assertSame($secondValue, $vaultService->retrieve($versionId), 'The secret of the version is rotated');
-        self::assertSame($liveValue, $vaultService->retrieve($liveId), 'The live record keeps its secret');
+        self::assertSame($liveValue, $vaultService->retrieve($liveId), self::LIVE_KEEPS_SECRET);
     }
 
     /**
@@ -187,7 +191,7 @@ final class WorkspaceVersionVaultSecretTest extends AbstractVaultFunctionalTestC
 
         self::assertSame('', $this->fieldOf($versionUid), 'The version no longer references a secret');
         self::assertSame($liveId, $this->fieldOf($liveUid), 'The live record keeps its identifier');
-        self::assertSame($liveValue, $vaultService->retrieve($liveId), 'The live record keeps its secret');
+        self::assertSame($liveValue, $vaultService->retrieve($liveId), self::LIVE_KEEPS_SECRET);
     }
 
     /**
@@ -230,7 +234,7 @@ final class WorkspaceVersionVaultSecretTest extends AbstractVaultFunctionalTestC
         $GLOBALS['BE_USER']->setWorkspace(0);
 
         self::assertSame($liveId, $this->fieldOf($liveUid));
-        self::assertSame($liveValue, $vaultService->retrieve($liveId), 'The live record keeps its secret');
+        self::assertSame($liveValue, $vaultService->retrieve($liveId), self::LIVE_KEEPS_SECRET);
     }
 
     /**
@@ -251,7 +255,7 @@ final class WorkspaceVersionVaultSecretTest extends AbstractVaultFunctionalTestC
         $GLOBALS['BE_USER']->setWorkspace(0);
 
         self::assertFalse($vaultService->exists($versionId), 'The secret of the discarded version is deleted');
-        self::assertSame($liveValue, $vaultService->retrieve($liveId), 'The live record keeps its secret');
+        self::assertSame($liveValue, $vaultService->retrieve($liveId), self::LIVE_KEEPS_SECRET);
     }
 
     /**

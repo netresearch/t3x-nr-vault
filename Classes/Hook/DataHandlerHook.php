@@ -874,47 +874,53 @@ final class DataHandlerHook
         string $identifier,
         ?DataHandler $dataHandler,
     ): bool {
-        if (!$dataHandler instanceof DataHandler || !is_numeric($id) || !$this->isWorkspaceAware($table)) {
-            return false;
-        }
-
-        $workspace = $this->workspaceOf($dataHandler);
-        if ($workspace <= 0) {
+        $workspace = $dataHandler instanceof DataHandler ? $this->workspaceOf($dataHandler) : 0;
+        if ($workspace <= 0 || !is_numeric($id) || !$this->isWorkspaceAware($table)) {
             return false;
         }
 
         try {
-            $record = $this->connectionPool
-                ->getConnectionForTable($table)
-                ->select(['t3ver_wsid'], $table, ['uid' => (int) $id])
-                ->fetchAssociative();
-            if ($record === false) {
-                return false;
-            }
-
-            $recordWorkspace = $record['t3ver_wsid'] ?? 0;
-            $targetUid       = (int) $id;
-            if (!is_numeric($recordWorkspace) || (int) $recordWorkspace <= 0) {
-                $version   = $this->workspaceVersionOf($table, (int) $id, $workspace);
-                $targetUid = is_numeric($version['uid'] ?? null) ? (int) $version['uid'] : 0;
-            }
-
-            $queryBuilder = $this->connectionPool->getQueryBuilderForTable($table);
-            $queryBuilder->getRestrictions()->removeAll();
-            $count = $queryBuilder
-                ->count('uid')
-                ->from($table)
-                ->where(
-                    $queryBuilder->expr()->eq($fieldName, $queryBuilder->createNamedParameter($identifier)),
-                    $queryBuilder->expr()->neq('uid', $queryBuilder->createNamedParameter($targetUid, Connection::PARAM_INT)),
-                )
-                ->executeQuery()
-                ->fetchOne();
-
-            return !is_numeric($count) || (int) $count > 0;
+            return $this->countOtherHolders($table, $fieldName, (int) $id, $identifier, $workspace) > 0;
         } catch (Throwable) {
             return true;
         }
+    }
+
+    /**
+     * The rows of the table, other than the workspace row a write of $uid
+     * ends up in, whose field holds the identifier; see isHeldByAnotherRow().
+     */
+    private function countOtherHolders(string $table, string $fieldName, int $uid, string $identifier, int $workspace): int
+    {
+        $record = $this->connectionPool
+            ->getConnectionForTable($table)
+            ->select(['t3ver_wsid'], $table, ['uid' => $uid])
+            ->fetchAssociative();
+        if ($record === false) {
+            return 0;
+        }
+
+        $recordWorkspace = $record['t3ver_wsid'] ?? 0;
+        $targetUid       = $uid;
+        if (!is_numeric($recordWorkspace) || (int) $recordWorkspace <= 0) {
+            $version   = $this->workspaceVersionOf($table, $uid, $workspace);
+            $targetUid = is_numeric($version['uid'] ?? null) ? (int) $version['uid'] : 0;
+        }
+
+        $queryBuilder = $this->connectionPool->getQueryBuilderForTable($table);
+        $queryBuilder->getRestrictions()->removeAll();
+        $count = $queryBuilder
+            ->count('uid')
+            ->from($table)
+            ->where(
+                $queryBuilder->expr()->eq($fieldName, $queryBuilder->createNamedParameter($identifier)),
+                $queryBuilder->expr()->neq('uid', $queryBuilder->createNamedParameter($targetUid, Connection::PARAM_INT)),
+            )
+            ->executeQuery()
+            ->fetchOne();
+
+        // Anything but a count proves nothing: count it as a holder.
+        return is_numeric($count) ? (int) $count : 1;
     }
 
     /**
