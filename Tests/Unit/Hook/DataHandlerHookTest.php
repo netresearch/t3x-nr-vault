@@ -1204,8 +1204,9 @@ final class DataHandlerHookTest extends TestCase
 
     /**
      * When storing the version's own secret fails, the version keeps the
-     * identifier it shared with the live record. An empty field would let a
-     * publish delete the live secret, which no row would hold any more.
+     * identifier its row holds. An empty field would let a publish delete the
+     * live secret, which no row would hold any more; the submitted identifier
+     * could name another record's secret.
      */
     #[Test]
     public function aFailedStoreOfAVersionsOwnSecretKeepsTheSharedIdentifier(): void
@@ -1214,7 +1215,7 @@ final class DataHandlerHookTest extends TestCase
         $this->dataHandler->BE_USER = $this->backendUserIn(1);
 
         $versionRow = $this->createMock(Result::class);
-        $versionRow->method('fetchAssociative')->willReturn(['t3ver_wsid' => 1, 't3ver_oid' => 3]);
+        $versionRow->method('fetchAssociative')->willReturn(['t3ver_wsid' => 1, 'api_key' => self::EXISTING_UUID]);
         $connection = $this->createMock(Connection::class);
         $connection->method('select')->willReturn($versionRow);
         $connection
@@ -1226,7 +1227,7 @@ final class DataHandlerHookTest extends TestCase
         $this->vaultService->expects(self::never())->method('rotate');
         $this->vaultService->method('store')->willThrowException(new VaultException(self::STORAGE_FAILED));
 
-        $fieldArray = ['api_key' => ['value' => 'rotated', '_vault_identifier' => self::EXISTING_UUID, '_vault_checksum' => 'checksum']];
+        $fieldArray = ['api_key' => ['value' => 'rotated', '_vault_identifier' => self::SECOND_UUID, '_vault_checksum' => 'checksum']];
         $this->subject->processDatamap_preProcessFieldArray($fieldArray, 'tx_test', 7, $this->dataHandler);
         $this->subject->processDatamap_afterDatabaseOperations('update', 'tx_test', 7, $fieldArray, $this->dataHandler);
     }

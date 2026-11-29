@@ -196,7 +196,7 @@ final class DataHandlerHook
             // correct outcome is the identifier the DEFAULT record holds, read
             // from the database and never from the request, so nothing a caller
             // submits can point a translation at a foreign secret.
-            $sharedIdentifier = $this->resolveSharedTranslationIdentifier($table, $fieldName, $id, $fieldArray);
+            $sharedIdentifier = $this->resolveSharedTranslationIdentifier($table, $fieldName, $id, $fieldArray, $dataHandler);
             if ($sharedIdentifier !== null) {
                 $fieldArray[$fieldName] = $sharedIdentifier;
                 continue;
@@ -236,16 +236,21 @@ final class DataHandlerHook
             // change the live record before anything is published (#589):
             // the version gets a secret of its own instead, and a clear only
             // empties the version's field.
-            if (!$pending->isNew && $this->isHeldByAnotherRow($table, $fieldName, $id, $pending->identifier, $dataHandler)) {
+            unset($this->sharedIdentifiers[$table][$id][$fieldName]);
+            $heldValue = $pending->isNew
+                ? null
+                : $this->valueOfSharedWorkspaceWrite($table, $fieldName, $id, $pending->identifier, $dataHandler);
+            if ($heldValue !== null) {
                 if ($pending->value === '') {
                     $fieldArray[$fieldName] = '';
                     continue;
                 }
 
                 // A failed store must leave the version on the identifier it
-                // shares, not empty it: a publish would then delete the live
-                // secret no row holds any more.
-                $this->sharedIdentifiers[$table][$id][$fieldName] = $pending->identifier;
+                // holds, not empty it: a publish would then delete the live
+                // secret no row holds any more. The value comes from the
+                // database, never from the request.
+                $this->sharedIdentifiers[$table][$id][$fieldName] = $heldValue;
                 $pending                                          = PendingSecret::createNew($pending->value, IdentifierValidator::generateUuid());
             }
 
@@ -863,50 +868,70 @@ final class DataHandlerHook
      * record in the DataHandler's workspace; a version core has yet to create
      * is no row yet, so then every holder counts, the live record included.
      *
-     * Only in a workspace and for a workspace-aware table: there core never
-     * writes a live row. A lookup that fails answers true, so the version
+     * Returns null when no other row holds it, otherwise the value the
+     * workspace row holds now (the live row's for a version core has yet to
+     * create, since it copies that row), the rollback value of a failed
+     * store. Only in a workspace and for a workspace-aware table: there core
+     * never writes a live row. A lookup that fails answers '', so the version
      * gets a new secret rather than rotating one another row may hold.
      */
-    private function isHeldByAnotherRow(
+    private function valueOfSharedWorkspaceWrite(
         string $table,
         string $fieldName,
         string|int $id,
         string $identifier,
         ?DataHandler $dataHandler,
-    ): bool {
+    ): ?string {
         $workspace = $dataHandler instanceof DataHandler ? $this->workspaceOf($dataHandler) : 0;
         if ($workspace <= 0 || !is_numeric($id) || !$this->isWorkspaceAware($table)) {
-            return false;
+            return null;
         }
 
         try {
-            return $this->countOtherHolders($table, $fieldName, (int) $id, $identifier, $workspace) > 0;
+            $target = $this->workspaceWriteTarget($table, $fieldName, (int) $id, $workspace);
+            $shared = $target !== null && $this->countOtherHolders($table, $fieldName, $identifier, $target['uid']) > 0;
+
+            return $shared ? $target['value'] : null;
         } catch (Throwable) {
-            return true;
+            return '';
         }
     }
 
     /**
-     * The rows of the table, other than the workspace row a write of $uid
-     * ends up in, whose field holds the identifier; see isHeldByAnotherRow().
+     * The workspace row a write of $uid ends up in, and what its field holds
+     * now; uid 0 for a version core has yet to create from the live row.
+     *
+     * @return array{uid: int, value: string}|null null when $uid has no row
      */
-    private function countOtherHolders(string $table, string $fieldName, int $uid, string $identifier, int $workspace): int
+    private function workspaceWriteTarget(string $table, string $fieldName, int $uid, int $workspace): ?array
     {
         $record = $this->connectionPool
             ->getConnectionForTable($table)
-            ->select(['t3ver_wsid'], $table, ['uid' => $uid])
+            ->select(['t3ver_wsid', $fieldName], $table, ['uid' => $uid])
             ->fetchAssociative();
         if ($record === false) {
-            return 0;
+            return null;
         }
 
         $recordWorkspace = $record['t3ver_wsid'] ?? 0;
-        $targetUid       = $uid;
-        if (!is_numeric($recordWorkspace) || (int) $recordWorkspace <= 0) {
-            $version   = $this->workspaceVersionOf($table, $uid, $workspace);
-            $targetUid = is_numeric($version['uid'] ?? null) ? (int) $version['uid'] : 0;
-        }
+        $target          = is_numeric($recordWorkspace) && (int) $recordWorkspace > 0
+            ? ['uid' => $uid] + $record
+            : $this->workspaceVersionOf($table, $uid, $workspace) ?? ['uid' => 0] + $record;
+        $targetUid = $target['uid'] ?? 0;
+        $value     = $target[$fieldName] ?? '';
 
+        return [
+            'uid'   => is_numeric($targetUid) ? (int) $targetUid : 0,
+            'value' => is_string($value) ? $value : '',
+        ];
+    }
+
+    /**
+     * The rows of the table other than $targetUid whose field holds the
+     * identifier, soft-deleted rows and other versions included.
+     */
+    private function countOtherHolders(string $table, string $fieldName, string $identifier, int $targetUid): int
+    {
         $queryBuilder = $this->connectionPool->getQueryBuilderForTable($table);
         $queryBuilder->getRestrictions()->removeAll();
         $count = $queryBuilder
@@ -1406,6 +1431,11 @@ final class DataHandlerHook
      * The identifier a translation must hold for a vault field it shares with
      * its default-language record, or null when this is not such a case.
      *
+     * In a workspace the default record is written to its version, which may
+     * hold a secret of its own (#589); the translation, written to its own
+     * version, shares that one. The translation points at the live default
+     * record, so its version is looked up.
+     *
      * @param array<string, mixed> $fieldArray
      */
     private function resolveSharedTranslationIdentifier(
@@ -1413,6 +1443,7 @@ final class DataHandlerHook
         string $fieldName,
         string|int $id,
         array $fieldArray,
+        ?DataHandler $dataHandler,
     ): ?string {
         if (!in_array($fieldName, $this->getTranslationSharedFields($table), true)) {
             return null;
@@ -1421,6 +1452,15 @@ final class DataHandlerHook
         $parentUid = $this->translationSharedSecretResolver->resolveParentUid($table, $id, $fieldArray);
         if ($parentUid <= 0) {
             return null;
+        }
+
+        $workspace = $dataHandler instanceof DataHandler ? $this->workspaceOf($dataHandler) : 0;
+        if ($workspace > 0 && $this->isWorkspaceAware($table)) {
+            $parentVersion = $this->workspaceVersionOf($table, $parentUid, $workspace);
+            $versionValue  = $parentVersion[$fieldName] ?? null;
+            if (is_string($versionValue)) {
+                return $versionValue;
+            }
         }
 
         return $this->translationSharedSecretResolver->readColumn($table, $parentUid, $fieldName);

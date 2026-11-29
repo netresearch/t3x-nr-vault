@@ -17,6 +17,7 @@ use Netresearch\NrVault\Tests\Functional\AbstractVaultFunctionalTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use TYPO3\CMS\Core\Database\Connection;
+use TYPO3\CMS\Core\Utility\GeneralUtility;
 use TYPO3\TestingFramework\Core\Functional\Framework\DataHandling\ActionService;
 
 /**
@@ -34,6 +35,9 @@ use TYPO3\TestingFramework\Core\Functional\Framework\DataHandling\ActionService;
 final class WorkspaceVersionVaultSecretTest extends AbstractVaultFunctionalTestCase
 {
     private const TABLE = 'tx_nrvaulttest_versioned';
+
+    /** Workspace-aware and translated, with an `l10n_mode = exclude` vault field. */
+    private const TRANSLATED_TABLE = 'tx_nrvaulttest_versionedl10n';
 
     private const WORKSPACE = 1;
 
@@ -63,6 +67,7 @@ final class WorkspaceVersionVaultSecretTest extends AbstractVaultFunctionalTestC
 
         $this->importCSVDataSet(__DIR__ . '/../Hook/Fixtures/pages.csv');
         $this->importCSVDataSet(__DIR__ . '/Fixtures/sys_workspace.csv');
+        $this->writeSiteConfiguration();
     }
 
     /**
@@ -259,6 +264,52 @@ final class WorkspaceVersionVaultSecretTest extends AbstractVaultFunctionalTestC
     }
 
     /**
+     * A translation shares the default record's secret for an
+     * `l10n_mode = exclude` field. When the default record's version gets a
+     * secret of its own, the translation's version must share that one, not
+     * keep the live identifier: after publishing, both records would hold
+     * different credentials.
+     */
+    #[Test]
+    public function aTranslationSharesTheSecretOfTheDefaultRecordsVersion(): void
+    {
+        $actionService = new ActionService();
+        $vaultService  = $this->get(VaultServiceInterface::class);
+        $liveValue     = 'live-' . bin2hex(random_bytes(8));
+        $versionValue  = 'version-' . bin2hex(random_bytes(8));
+
+        $created     = $actionService->createNewRecord(self::TRANSLATED_TABLE, 1, ['title' => 'Default record', 'api_token' => $liveValue]);
+        $createdUids = $created[self::TRANSLATED_TABLE] ?? null;
+        self::assertIsArray($createdUids);
+        $defaultUid = $createdUids[0] ?? null;
+        self::assertIsInt($defaultUid);
+        $liveId = $this->tokenOf($defaultUid);
+
+        $localized     = $actionService->localizeRecord(self::TRANSLATED_TABLE, $defaultUid, 1);
+        $localizedUids = $localized[self::TRANSLATED_TABLE] ?? null;
+        self::assertIsArray($localizedUids);
+        $translationUid = $localizedUids[$defaultUid] ?? null;
+        self::assertIsInt($translationUid);
+        self::assertSame($liveId, $this->tokenOf($translationUid), 'The translation shares the live identifier');
+
+        $GLOBALS['BE_USER']->setWorkspace(self::WORKSPACE);
+        $actionService->modifyRecord(self::TRANSLATED_TABLE, $defaultUid, ['api_token' => $this->changedValue($versionValue, $liveId, $liveValue)]);
+
+        $defaultVersionId = $this->tokenOf($this->versionUidOf($defaultUid, self::TRANSLATED_TABLE));
+        self::assertNotSame($liveId, $defaultVersionId, "The default record's version must get a secret of its own");
+        self::assertSame($versionValue, $vaultService->retrieve($defaultVersionId));
+        self::assertSame($defaultVersionId, $this->tokenOf($this->versionUidOf($translationUid, self::TRANSLATED_TABLE)), "The translation's version shares the secret of the default record's version");
+        self::assertSame($liveValue, $vaultService->retrieve($liveId), self::LIVE_KEEPS_SECRET);
+
+        $actionService->publishRecords([self::TRANSLATED_TABLE => [$defaultUid, $translationUid]]);
+        $GLOBALS['BE_USER']->setWorkspace(0);
+
+        self::assertSame($defaultVersionId, $this->tokenOf($defaultUid), 'The default record holds the published secret');
+        self::assertSame($defaultVersionId, $this->tokenOf($translationUid), 'The translation shares the published secret');
+        self::assertFalse($vaultService->exists($liveId), 'The replaced secret is held by no row and deleted');
+    }
+
+    /**
      * @param array<string, mixed> $values
      */
     private function createLiveRecord(ActionService $actionService, array $values): int
@@ -308,14 +359,14 @@ final class WorkspaceVersionVaultSecretTest extends AbstractVaultFunctionalTestC
         ];
     }
 
-    private function versionUidOf(int $liveUid): int
+    private function versionUidOf(int $liveUid, string $table = self::TABLE): int
     {
-        $queryBuilder = $this->getConnectionPool()->getQueryBuilderForTable(self::TABLE);
+        $queryBuilder = $this->getConnectionPool()->getQueryBuilderForTable($table);
         $queryBuilder->getRestrictions()->removeAll();
 
         $uid = $queryBuilder
             ->select('uid')
-            ->from(self::TABLE)
+            ->from($table)
             ->where(
                 $queryBuilder->expr()->eq('t3ver_oid', $queryBuilder->createNamedParameter($liveUid, Connection::PARAM_INT)),
                 $queryBuilder->expr()->eq('t3ver_wsid', $queryBuilder->createNamedParameter(self::WORKSPACE, Connection::PARAM_INT)),
@@ -341,6 +392,49 @@ final class WorkspaceVersionVaultSecretTest extends AbstractVaultFunctionalTestC
         self::assertIsString($value);
 
         return $value;
+    }
+
+    private function tokenOf(int $uid): string
+    {
+        $queryBuilder = $this->getConnectionPool()->getQueryBuilderForTable(self::TRANSLATED_TABLE);
+        $queryBuilder->getRestrictions()->removeAll();
+
+        $value = $queryBuilder
+            ->select('api_token')
+            ->from(self::TRANSLATED_TABLE)
+            ->where($queryBuilder->expr()->eq('uid', $queryBuilder->createNamedParameter($uid, Connection::PARAM_INT)))
+            ->executeQuery()
+            ->fetchOne();
+        self::assertIsString($value);
+
+        return $value;
+    }
+
+    /**
+     * A site with a second language, which `localize` needs to resolve the
+     * target language.
+     */
+    private function writeSiteConfiguration(): void
+    {
+        $path = $this->instancePath . '/typo3conf/sites/testsite';
+        GeneralUtility::mkdir_deep($path);
+        file_put_contents($path . '/config.yaml', <<<'YAML'
+            rootPageId: 1
+            base: /
+            languages:
+              - title: English
+                enabled: true
+                languageId: 0
+                base: /
+                locale: en_US.UTF-8
+                flag: us
+              - title: German
+                enabled: true
+                languageId: 1
+                base: /de/
+                locale: de_DE.UTF-8
+                flag: de
+            YAML);
     }
 
     private function auditEntries(string $identifier, string $reason): int
