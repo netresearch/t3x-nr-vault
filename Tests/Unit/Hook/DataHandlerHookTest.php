@@ -1180,6 +1180,96 @@ final class DataHandlerHookTest extends TestCase
     }
 
     /**
+     * A write in a workspace whose holder lookup fails cannot tell whether
+     * the live record holds the submitted identifier, so the version gets a
+     * new secret instead of rotating one another row may hold (#589).
+     */
+    #[Test]
+    public function aWorkspaceWriteGetsANewSecretWhenTheHolderLookupFails(): void
+    {
+        $this->mockTcaSchemaForTable('tx_test', [
+            'api_key' => ['type' => 'input', 'renderType' => 'vaultSecret'],
+        ]);
+        $GLOBALS['TCA']['tx_test']['ctrl']['versioningWS'] = true;
+        $this->dataHandler->BE_USER                        = $this->backendUserIn(1);
+        $this->connectionPool->method('getConnectionForTable')->willThrowException(new RuntimeException('db down', 1795200001));
+
+        $fieldArray = ['api_key' => ['value' => 'rotated', '_vault_identifier' => self::EXISTING_UUID, '_vault_checksum' => 'checksum']];
+        $this->subject->processDatamap_preProcessFieldArray($fieldArray, 'tx_test', 7, $this->dataHandler);
+
+        self::assertIsString($fieldArray['api_key']);
+        self::assertMatchesRegularExpression(self::UUID_PATTERN, $fieldArray['api_key']);
+        self::assertNotSame(self::EXISTING_UUID, $fieldArray['api_key'], 'The version must not write to the submitted identifier');
+    }
+
+    /**
+     * When storing the version's own secret fails, the version keeps the
+     * identifier it shared with the live record. An empty field would let a
+     * publish delete the live secret, which no row would hold any more.
+     */
+    #[Test]
+    public function aFailedStoreOfAVersionsOwnSecretKeepsTheSharedIdentifier(): void
+    {
+        $this->mockDiscard(holders: 1);
+        $this->dataHandler->BE_USER = $this->backendUserIn(1);
+
+        $versionRow = $this->createMock(Result::class);
+        $versionRow->method('fetchAssociative')->willReturn(['t3ver_wsid' => 1, 't3ver_oid' => 3]);
+        $connection = $this->createMock(Connection::class);
+        $connection->method('select')->willReturn($versionRow);
+        $connection
+            ->expects(self::once())
+            ->method('update')
+            ->with('tx_test', ['api_key' => self::EXISTING_UUID], ['uid' => 7]);
+        $this->connectionPool->method('getConnectionForTable')->willReturn($connection);
+        $this->flashMessageService->method('getMessageQueueByIdentifier')->willReturn($this->createMock(FlashMessageQueue::class));
+        $this->vaultService->expects(self::never())->method('rotate');
+        $this->vaultService->method('store')->willThrowException(new VaultException(self::STORAGE_FAILED));
+
+        $fieldArray = ['api_key' => ['value' => 'rotated', '_vault_identifier' => self::EXISTING_UUID, '_vault_checksum' => 'checksum']];
+        $this->subject->processDatamap_preProcessFieldArray($fieldArray, 'tx_test', 7, $this->dataHandler);
+        $this->subject->processDatamap_afterDatabaseOperations('update', 'tx_test', 7, $fieldArray, $this->dataHandler);
+    }
+
+    /**
+     * In the live workspace a write rotates the submitted identifier and
+     * looks up no other holder.
+     */
+    #[Test]
+    public function aLiveWorkspaceWriteRotatesWithoutAHolderLookup(): void
+    {
+        $this->mockTcaSchemaForTable('tx_test', [
+            'api_key' => ['type' => 'input', 'renderType' => 'vaultSecret'],
+        ]);
+        $GLOBALS['TCA']['tx_test']['ctrl']['versioningWS'] = true;
+        $this->dataHandler->BE_USER                        = $this->backendUserIn(0);
+        $this->connectionPool->expects(self::never())->method('getConnectionForTable');
+
+        $fieldArray = ['api_key' => ['value' => 'rotated', '_vault_identifier' => self::EXISTING_UUID, '_vault_checksum' => 'checksum']];
+        $this->subject->processDatamap_preProcessFieldArray($fieldArray, 'tx_test', 7, $this->dataHandler);
+
+        self::assertSame(self::EXISTING_UUID, $fieldArray['api_key']);
+    }
+
+    /**
+     * Only a publish (`swap` or `publish`) replaces the live record's values;
+     * other `version` actions read no live record.
+     */
+    #[Test]
+    public function aVersionCommandThatDoesNotPublishReadsNoLiveRecord(): void
+    {
+        $this->mockTcaSchemaForTable('tx_test', [
+            'api_key' => ['type' => 'input', 'renderType' => 'vaultSecret'],
+        ]);
+        $GLOBALS['TCA']['tx_test']['ctrl']['versioningWS'] = true;
+        $this->dataHandler->BE_USER                        = $this->backendUserIn(1);
+        $this->connectionPool->expects(self::never())->method('getConnectionForTable');
+
+        $this->subject->processCmdmap_preProcess('version', 'tx_test', 7, ['action' => 'new'], $this->dataHandler, false);
+        $this->subject->processCmdmap_postProcess('version', 'tx_test', 7, ['action' => 'new'], $this->dataHandler, false);
+    }
+
+    /**
      * Logging a failure that throws (the DataHandler log here; the reporter
      * guards its own logger) must not stop the settle step: the next
      * candidate is still deleted.

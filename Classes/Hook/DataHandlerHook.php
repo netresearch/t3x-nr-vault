@@ -76,6 +76,15 @@ final class DataHandlerHook
     private array $pendingSecrets = [];
 
     /**
+     * The identifier a workspace version shared before a write gave it a
+     * secret of its own, keyed like $pendingSecrets; the rollback value when
+     * storing that secret fails.
+     *
+     * @var array<string, array<string|int, array<string, string>>>
+     */
+    private array $sharedIdentifiers = [];
+
+    /**
      * The DataHandler instances that are currently between the
      * `processCmdmap_preProcess()` and `processCmdmap_postProcess()` call of a
      * duplicating command, each with the number of such commands in flight.
@@ -129,6 +138,17 @@ final class DataHandlerHook
      * @var array<int, array<string, array<int, array<string, string>>>> spl_object_id() of the DataHandler => table => version uid => field => identifier
      */
     private array $discardedVersionSecrets = [];
+
+    /**
+     * Vault fields of live records a publish was asked for, collected in
+     * processCmdmap_preProcess() before core copies the version's values onto
+     * the live row, and settled in processCmdmap_postProcess() of the same
+     * DataHandler: a secret no row holds after the publish was replaced by
+     * the version's own secret and is deleted.
+     *
+     * @var array<int, array<string, array<int, array<string, string>>>> spl_object_id() of the DataHandler => table => live uid => field => identifier
+     */
+    private array $publishedLiveSecrets = [];
 
     public function __construct(
         private readonly ConnectionPool $connectionPool,
@@ -210,6 +230,25 @@ final class DataHandlerHook
                 continue;
             }
 
+            // In a workspace the write goes to a version, which core created
+            // as a copy of the live row, so it may still hold the live
+            // record's identifier. Rotating or deleting that secret would
+            // change the live record before anything is published (#589):
+            // the version gets a secret of its own instead, and a clear only
+            // empties the version's field.
+            if (!$pending->isNew && $this->isHeldByAnotherRow($table, $fieldName, $id, $pending->identifier, $dataHandler)) {
+                if ($pending->value === '') {
+                    $fieldArray[$fieldName] = '';
+                    continue;
+                }
+
+                // A failed store must leave the version on the identifier it
+                // shares, not empty it: a publish would then delete the live
+                // secret no row holds any more.
+                $this->sharedIdentifiers[$table][$id][$fieldName] = $pending->identifier;
+                $pending                                          = PendingSecret::createNew($pending->value, IdentifierValidator::generateUuid());
+            }
+
             // Store pending secret for post-processing
             $this->pendingSecrets[$table][$id][$fieldName] = $pending;
 
@@ -239,15 +278,20 @@ final class DataHandlerHook
 
         $uid = is_numeric($uidRaw) ? (int) $uidRaw : 0;
 
-        // Process pending secrets for this record
-        $pendingForRecord = $this->pendingSecrets[$table][$id] ?? [];
+        // Process pending secrets for this record. In a workspace core writes
+        // a live uid's data to its version and passes the version uid here,
+        // while the pending secret was registered under the live uid (#582).
+        $pendingKey       = $this->pendingKeyOf($table, $id, $uid, $status);
+        $pendingForRecord = $this->pendingSecrets[$table][$pendingKey] ?? [];
 
         foreach ($pendingForRecord as $fieldName => $pending) {
             // Roll back the dangling UUID - clear the field so no orphan
             // reference remains. New records always clear (no prior value);
             // updates keep the prior identifier IFF a prior checksum was
             // captured (i.e. the old secret actually existed).
-            $rollbackValue = '';
+            // A workspace version given its own secret goes back to the
+            // identifier it shared.
+            $rollbackValue = $this->sharedIdentifiers[$table][$pendingKey][$fieldName] ?? '';
             if (!$pending->isNew && $pending->originalChecksum !== '') {
                 $rollbackValue = $pending->identifier;
             }
@@ -308,12 +352,13 @@ final class DataHandlerHook
         }
 
         // Clean up pending secrets
-        unset($this->pendingSecrets[$table][$id]);
+        unset($this->pendingSecrets[$table][$pendingKey], $this->sharedIdentifiers[$table][$pendingKey]);
     }
 
     /**
-     * Called before record deletion.
-     * Removes associated vault secrets.
+     * Called before every command.
+     * Removes the vault secrets of a deleted record, and remembers the
+     * secrets of a live record whose workspace version is published.
      *
      * @param bool|array<string, mixed> $pasteUpdate TYPO3 core defaults this to `false`
      *                                               but reassigns it to `$value['update']`
@@ -335,6 +380,12 @@ final class DataHandlerHook
         if (in_array($command, self::DUPLICATION_COMMANDS, true)) {
             $handlerId                             = spl_object_id($dataHandler);
             $this->duplicationCommands[$handlerId] = ($this->duplicationCommands[$handlerId] ?? 0) + 1;
+        }
+
+        if ($command === 'version') {
+            $this->collectLiveSecretsOfPublish($table, $id, $value, $dataHandler);
+
+            return;
         }
 
         if ($command !== 'delete') {
@@ -663,7 +714,11 @@ final class DataHandlerHook
             $this->commandHandlers,
             static fn (DataHandler $handler): bool => $handler !== $dataHandler,
         ));
-        unset($this->discardedVersionSecrets[$handlerId], $this->duplicationCommands[$handlerId]);
+        unset(
+            $this->discardedVersionSecrets[$handlerId],
+            $this->publishedLiveSecrets[$handlerId],
+            $this->duplicationCommands[$handlerId],
+        );
     }
 
     /**
@@ -767,6 +822,129 @@ final class DataHandlerHook
     }
 
     /**
+     * Remember the vault identifiers a live record holds when a publish of
+     * its workspace version starts (`version` command, action `swap` or
+     * `publish`, called with the live uid). Core then copies the version's
+     * values onto the live row; processCmdmap_postProcess() deletes an
+     * identifier that no row holds afterwards, because the version's own
+     * secret replaced it.
+     */
+    private function collectLiveSecretsOfPublish(string $table, string|int $id, mixed $value, DataHandler $dataHandler): void
+    {
+        if (!is_array($value) || !in_array($value['action'] ?? null, ['swap', 'publish'], true)) {
+            return;
+        }
+
+        $vaultFields = $this->getVaultFieldNames($table);
+        if ($vaultFields === [] || !$this->isWorkspaceAware($table) || !is_numeric($id)) {
+            return;
+        }
+
+        $liveRecord = $this->connectionPool
+            ->getConnectionForTable($table)
+            ->select($vaultFields, $table, ['uid' => (int) $id])
+            ->fetchAssociative();
+        if ($liveRecord === false) {
+            return;
+        }
+
+        foreach ($vaultFields as $fieldName) {
+            $identifier = $liveRecord[$fieldName] ?? '';
+            if (is_string($identifier) && $identifier !== '') {
+                $this->publishedLiveSecrets[spl_object_id($dataHandler)][$table][(int) $id][$fieldName] = $identifier;
+            }
+        }
+    }
+
+    /**
+     * Is an identifier submitted for a record in a workspace held by a row
+     * other than the workspace row the write ends up in? That row is the
+     * record itself when it is a workspace row, or the version of the live
+     * record in the DataHandler's workspace; a version core has yet to create
+     * is no row yet, so then every holder counts, the live record included.
+     *
+     * Only in a workspace and for a workspace-aware table: there core never
+     * writes a live row. A lookup that fails answers true, so the version
+     * gets a new secret rather than rotating one another row may hold.
+     */
+    private function isHeldByAnotherRow(
+        string $table,
+        string $fieldName,
+        string|int $id,
+        string $identifier,
+        ?DataHandler $dataHandler,
+    ): bool {
+        if (!$dataHandler instanceof DataHandler || !is_numeric($id) || !$this->isWorkspaceAware($table)) {
+            return false;
+        }
+
+        $workspace = $this->workspaceOf($dataHandler);
+        if ($workspace <= 0) {
+            return false;
+        }
+
+        try {
+            $record = $this->connectionPool
+                ->getConnectionForTable($table)
+                ->select(['t3ver_wsid'], $table, ['uid' => (int) $id])
+                ->fetchAssociative();
+            if ($record === false) {
+                return false;
+            }
+
+            $recordWorkspace = $record['t3ver_wsid'] ?? 0;
+            $targetUid       = (int) $id;
+            if (!is_numeric($recordWorkspace) || (int) $recordWorkspace <= 0) {
+                $version   = $this->workspaceVersionOf($table, (int) $id, $workspace);
+                $targetUid = is_numeric($version['uid'] ?? null) ? (int) $version['uid'] : 0;
+            }
+
+            $queryBuilder = $this->connectionPool->getQueryBuilderForTable($table);
+            $queryBuilder->getRestrictions()->removeAll();
+            $count = $queryBuilder
+                ->count('uid')
+                ->from($table)
+                ->where(
+                    $queryBuilder->expr()->eq($fieldName, $queryBuilder->createNamedParameter($identifier)),
+                    $queryBuilder->expr()->neq('uid', $queryBuilder->createNamedParameter($targetUid, Connection::PARAM_INT)),
+                )
+                ->executeQuery()
+                ->fetchOne();
+
+            return !is_numeric($count) || (int) $count > 0;
+        } catch (Throwable) {
+            return true;
+        }
+    }
+
+    /**
+     * The key processDatamap_preProcessFieldArray() registered a record's
+     * pending secrets under. That is the id core passes, except in a
+     * workspace: a live uid's data is written to its version, and core passes
+     * the version uid after the write, so the pending secrets are found under
+     * the version's live uid (`t3ver_oid`).
+     */
+    private function pendingKeyOf(string $table, string|int $id, int $uid, string $status): string|int
+    {
+        if (isset($this->pendingSecrets[$table][$id])
+            || ($this->pendingSecrets[$table] ?? []) === []
+            || $status !== 'update'
+            || $uid <= 0
+            || !$this->isWorkspaceAware($table)
+        ) {
+            return $id;
+        }
+
+        $version = $this->connectionPool
+            ->getConnectionForTable($table)
+            ->select(['t3ver_oid'], $table, ['uid' => $uid])
+            ->fetchAssociative();
+        $liveUid = is_array($version) && is_numeric($version['t3ver_oid'] ?? null) ? (int) $version['t3ver_oid'] : 0;
+
+        return $liveUid > 0 && isset($this->pendingSecrets[$table][$liveUid]) ? $liveUid : $id;
+    }
+
+    /**
      * The workspace the DataHandler's user works in right now. Core switches
      * it while it discards the versions of a deleted live record, so it is
      * read when the discard happens, not when the command starts.
@@ -810,22 +988,28 @@ final class DataHandlerHook
      */
     private function deleteSecretsOfDiscardedVersions(DataHandler $dataHandler): void
     {
-        $handlerId  = spl_object_id($dataHandler);
-        $candidates = $this->discardedVersionSecrets[$handlerId] ?? [];
-        unset($this->discardedVersionSecrets[$handlerId]);
+        $handlerId = spl_object_id($dataHandler);
+        $settle    = [
+            'Workspace version discarded'               => $this->discardedVersionSecrets[$handlerId] ?? [],
+            'Replaced by a published workspace version' => $this->publishedLiveSecrets[$handlerId] ?? [],
+        ];
+        unset($this->discardedVersionSecrets[$handlerId], $this->publishedLiveSecrets[$handlerId]);
 
-        foreach ($candidates as $table => $versions) {
-            foreach ($versions as $versionUid => $fields) {
-                foreach ($fields as $fieldName => $identifier) {
-                    $this->deleteSecretOfDiscardedVersion($dataHandler, $table, $versionUid, $fieldName, $identifier);
+        foreach ($settle as $reason => $candidates) {
+            foreach ($candidates as $table => $records) {
+                foreach ($records as $recordUid => $fields) {
+                    foreach ($fields as $fieldName => $identifier) {
+                        $this->deleteSecretOfDiscardedVersion($dataHandler, $table, $recordUid, $fieldName, $identifier, $reason);
+                    }
                 }
             }
         }
     }
 
     /**
-     * Delete one discarded version's secret unless a row still holds it. A
-     * failure is reported and logged on the DataHandler.
+     * Delete one discarded version's secret, or one a publish replaced,
+     * unless a row still holds it. A failure is reported and logged on the
+     * DataHandler.
      */
     private function deleteSecretOfDiscardedVersion(
         DataHandler $dataHandler,
@@ -833,6 +1017,7 @@ final class DataHandlerHook
         int $versionUid,
         string $fieldName,
         string $identifier,
+        string $reason,
     ): void {
         try {
             if ($this->fieldHoldsIdentifier($table, $fieldName, $identifier)) {
@@ -846,7 +1031,7 @@ final class DataHandlerHook
         }
 
         try {
-            $this->vaultService->delete($identifier, 'Workspace version discarded');
+            $this->vaultService->delete($identifier, $reason);
         } catch (SecretNotFoundException) {
             return;
         } catch (Throwable $e) {

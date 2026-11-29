@@ -1,0 +1,348 @@
+<?php
+
+/*
+ * Copyright (c) 2025-2026 Netresearch DTT GmbH
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+
+declare(strict_types=1);
+
+namespace Netresearch\NrVault\Tests\Functional\Task;
+
+use Netresearch\NrVault\Audit\AuditLogServiceInterface;
+use Netresearch\NrVault\Crypto\EncryptionServiceInterface;
+use Netresearch\NrVault\Hook\DataHandlerHook;
+use Netresearch\NrVault\Service\VaultServiceInterface;
+use Netresearch\NrVault\Tests\Functional\AbstractVaultFunctionalTestCase;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Test;
+use TYPO3\CMS\Core\Database\Connection;
+use TYPO3\TestingFramework\Core\Functional\Framework\DataHandling\ActionService;
+
+/**
+ * Writing a vault field in a workspace.
+ *
+ * The first save of a live record in a workspace reaches the hook under the
+ * live uid, while core writes the version it creates under the version uid
+ * (#582). A version core creates copies the live row, so it holds the live
+ * record's identifier until its vault field is written; that write must give
+ * the version a secret of its own instead of rotating the live one (#589).
+ * Publishing then hands the version's secret to the live record and deletes
+ * the secret the live record held before, unless a row still holds it.
+ */
+#[CoversClass(DataHandlerHook::class)]
+final class WorkspaceVersionVaultSecretTest extends AbstractVaultFunctionalTestCase
+{
+    private const TABLE = 'tx_nrvaulttest_versioned';
+
+    private const WORKSPACE = 1;
+
+    /** @var list<string> */
+    protected array $testExtensionsToLoad = [
+        'netresearch/nr-vault',
+        __DIR__ . '/../Fixtures/Extensions/nr_vault_test',
+    ];
+
+    /** @var list<string> */
+    protected array $coreExtensionsToLoad = ['backend', 'frontend', 'scheduler', 'workspaces'];
+
+    protected ?string $backendUserFixture = __DIR__ . '/../Hook/Fixtures/be_users.csv';
+
+    /** @var array<string, mixed> */
+    protected array $extensionConfiguration = [
+        'auditHmacEpoch' => 1,
+    ];
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->importCSVDataSet(__DIR__ . '/../Hook/Fixtures/pages.csv');
+        $this->importCSVDataSet(__DIR__ . '/Fixtures/sys_workspace.csv');
+    }
+
+    /**
+     * Every scenario writes audit entries (store, rotate, delete); the HMAC
+     * chain must still verify afterwards (Tests/AGENTS.md). The parent cleanup
+     * runs even when it does not.
+     */
+    protected function tearDown(): void
+    {
+        try {
+            self::assertTrue(
+                $this->get(AuditLogServiceInterface::class)->verifyHashChain()->isValid(),
+                'The audit chain must verify after the scenario',
+            );
+        } finally {
+            parent::tearDown();
+        }
+    }
+
+    /**
+     * #582: the save that creates the version submits the live uid.
+     */
+    #[Test]
+    public function theFirstSaveInAWorkspaceStoresTheSecretOfTheVersion(): void
+    {
+        $actionService = new ActionService();
+        $plaintext     = 'first-save-' . bin2hex(random_bytes(8));
+        $liveUid       = $this->createLiveRecord($actionService, []);
+
+        $GLOBALS['BE_USER']->setWorkspace(self::WORKSPACE);
+        $actionService->modifyRecord(self::TABLE, $liveUid, ['api_key' => $plaintext]);
+        $versionUid = $this->versionUidOf($liveUid);
+
+        $identifier = $this->fieldOf($versionUid);
+        self::assertNotSame('', $identifier, 'The version must reference a secret');
+        self::assertSame($plaintext, $this->get(VaultServiceInterface::class)->retrieve($identifier), 'The secret of the version must be stored');
+        self::assertSame('', $this->fieldOf($liveUid), 'The live record must stay without a secret');
+    }
+
+    /**
+     * #582 and #589 together: the save that creates the version submits the
+     * live uid and the live record's identifier with its checksum, the shape
+     * the vault form element sends for a changed secret.
+     */
+    #[Test]
+    public function theFirstSaveInAWorkspaceKeepsTheLiveSecret(): void
+    {
+        $actionService = new ActionService();
+        $vaultService  = $this->get(VaultServiceInterface::class);
+        $liveValue     = 'live-' . bin2hex(random_bytes(8));
+        $versionValue  = 'version-' . bin2hex(random_bytes(8));
+        $liveUid       = $this->createLiveRecord($actionService, ['api_key' => $liveValue]);
+        $liveId        = $this->fieldOf($liveUid);
+
+        $GLOBALS['BE_USER']->setWorkspace(self::WORKSPACE);
+        $actionService->modifyRecord(self::TABLE, $liveUid, ['api_key' => $this->changedValue($versionValue, $liveId, $liveValue)]);
+        $versionUid = $this->versionUidOf($liveUid);
+
+        $versionId = $this->fieldOf($versionUid);
+        self::assertSame($liveValue, $vaultService->retrieve($liveId), 'The live record keeps its secret until publish');
+        self::assertNotSame($liveId, $versionId, 'The version must get a secret of its own');
+        self::assertSame($versionValue, $vaultService->retrieve($versionId), 'The secret of the version must be stored');
+    }
+
+    /**
+     * #589: a version created by editing another field shares the live
+     * identifier; writing its vault field must not rotate the live secret.
+     */
+    #[Test]
+    public function editingTheVersionKeepsTheLiveSecret(): void
+    {
+        $actionService                   = new ActionService();
+        $vaultService                    = $this->get(VaultServiceInterface::class);
+        $liveValue                       = 'live-' . bin2hex(random_bytes(8));
+        $versionValue                    = 'version-' . bin2hex(random_bytes(8));
+        [$liveUid, $versionUid, $liveId] = $this->createSharingVersion($actionService, $liveValue);
+
+        $actionService->modifyRecord(self::TABLE, $versionUid, ['api_key' => $this->changedValue($versionValue, $liveId, $liveValue)]);
+
+        $versionId = $this->fieldOf($versionUid);
+        self::assertSame($liveValue, $vaultService->retrieve($liveId), 'The live record keeps its secret until publish');
+        self::assertSame($liveId, $this->fieldOf($liveUid), 'The live record keeps its identifier');
+        self::assertNotSame($liveId, $versionId, 'The version must get a secret of its own');
+        self::assertSame($versionValue, $vaultService->retrieve($versionId), 'The secret of the version must be stored');
+    }
+
+    /**
+     * A version that already holds a secret of its own rotates that secret.
+     */
+    #[Test]
+    public function editingTheVersionAgainRotatesItsOwnSecret(): void
+    {
+        $actionService           = new ActionService();
+        $vaultService            = $this->get(VaultServiceInterface::class);
+        $liveValue               = 'live-' . bin2hex(random_bytes(8));
+        $firstValue              = 'first-' . bin2hex(random_bytes(8));
+        $secondValue             = 'second-' . bin2hex(random_bytes(8));
+        [, $versionUid, $liveId] = $this->createSharingVersion($actionService, $liveValue);
+
+        $actionService->modifyRecord(self::TABLE, $versionUid, ['api_key' => $this->changedValue($firstValue, $liveId, $liveValue)]);
+        $versionId = $this->fieldOf($versionUid);
+        $actionService->modifyRecord(self::TABLE, $versionUid, ['api_key' => $this->changedValue($secondValue, $versionId, $firstValue)]);
+
+        self::assertSame($versionId, $this->fieldOf($versionUid), 'The version keeps its own identifier');
+        self::assertSame($secondValue, $vaultService->retrieve($versionId), 'The secret of the version is rotated');
+        self::assertSame($liveValue, $vaultService->retrieve($liveId), 'The live record keeps its secret');
+    }
+
+    /**
+     * Clearing the vault field of a version that shares the live identifier
+     * empties the version's field and leaves the live secret alone.
+     */
+    #[Test]
+    public function clearingTheVersionKeepsTheLiveSecret(): void
+    {
+        $actionService                   = new ActionService();
+        $vaultService                    = $this->get(VaultServiceInterface::class);
+        $liveValue                       = 'live-' . bin2hex(random_bytes(8));
+        [$liveUid, $versionUid, $liveId] = $this->createSharingVersion($actionService, $liveValue);
+
+        $actionService->modifyRecord(self::TABLE, $versionUid, ['api_key' => [
+            'value'             => '',
+            '_vault_identifier' => $liveId,
+            '_vault_checksum'   => '',
+        ]]);
+
+        self::assertSame('', $this->fieldOf($versionUid), 'The version no longer references a secret');
+        self::assertSame($liveId, $this->fieldOf($liveUid), 'The live record keeps its identifier');
+        self::assertSame($liveValue, $vaultService->retrieve($liveId), 'The live record keeps its secret');
+    }
+
+    /**
+     * Publishing gives the live record the version's secret. The secret the
+     * live record held before is held by no row any more and is deleted.
+     */
+    #[Test]
+    public function publishingHandsTheVersionSecretToTheLiveRecord(): void
+    {
+        $actionService                   = new ActionService();
+        $vaultService                    = $this->get(VaultServiceInterface::class);
+        $liveValue                       = 'live-' . bin2hex(random_bytes(8));
+        $versionValue                    = 'version-' . bin2hex(random_bytes(8));
+        [$liveUid, $versionUid, $liveId] = $this->createSharingVersion($actionService, $liveValue);
+        $actionService->modifyRecord(self::TABLE, $versionUid, ['api_key' => $this->changedValue($versionValue, $liveId, $liveValue)]);
+        $versionId = $this->fieldOf($versionUid);
+
+        $actionService->publishRecord(self::TABLE, $liveUid);
+        $GLOBALS['BE_USER']->setWorkspace(0);
+
+        self::assertSame($versionId, $this->fieldOf($liveUid), 'The live record holds the published secret');
+        self::assertSame($versionValue, $vaultService->retrieve($versionId), 'The published secret is readable');
+        self::assertFalse($vaultService->exists($liveId), 'The replaced live secret is deleted');
+        self::assertSame(1, $this->auditEntries($liveId, 'Replaced by a published workspace version'), 'The publish deleted the replaced secret');
+    }
+
+    /**
+     * Publishing a version that still shares the live identifier changes
+     * nothing about the secret.
+     */
+    #[Test]
+    public function publishingASharingVersionKeepsTheSecret(): void
+    {
+        $actionService        = new ActionService();
+        $vaultService         = $this->get(VaultServiceInterface::class);
+        $liveValue            = 'live-' . bin2hex(random_bytes(8));
+        [$liveUid, , $liveId] = $this->createSharingVersion($actionService, $liveValue);
+
+        $actionService->publishRecord(self::TABLE, $liveUid);
+        $GLOBALS['BE_USER']->setWorkspace(0);
+
+        self::assertSame($liveId, $this->fieldOf($liveUid));
+        self::assertSame($liveValue, $vaultService->retrieve($liveId), 'The live record keeps its secret');
+    }
+
+    /**
+     * Discarding a version that got its own secret deletes that secret and
+     * keeps the live one.
+     */
+    #[Test]
+    public function discardingTheVersionKeepsTheLiveSecret(): void
+    {
+        $actionService                   = new ActionService();
+        $vaultService                    = $this->get(VaultServiceInterface::class);
+        $liveValue                       = 'live-' . bin2hex(random_bytes(8));
+        [$liveUid, $versionUid, $liveId] = $this->createSharingVersion($actionService, $liveValue);
+        $actionService->modifyRecord(self::TABLE, $versionUid, ['api_key' => $this->changedValue('version-' . bin2hex(random_bytes(8)), $liveId, $liveValue)]);
+        $versionId = $this->fieldOf($versionUid);
+
+        $actionService->clearWorkspaceRecord(self::TABLE, $liveUid);
+        $GLOBALS['BE_USER']->setWorkspace(0);
+
+        self::assertFalse($vaultService->exists($versionId), 'The secret of the discarded version is deleted');
+        self::assertSame($liveValue, $vaultService->retrieve($liveId), 'The live record keeps its secret');
+    }
+
+    /**
+     * @param array<string, mixed> $values
+     */
+    private function createLiveRecord(ActionService $actionService, array $values): int
+    {
+        $created     = $actionService->createNewRecord(self::TABLE, 1, ['title' => 'Live record'] + $values);
+        $createdUids = $created[self::TABLE] ?? null;
+        self::assertIsArray($createdUids);
+        $liveUid = $createdUids[0] ?? null;
+        self::assertIsInt($liveUid);
+
+        return $liveUid;
+    }
+
+    /**
+     * A live record with a secret, and a workspace version created by editing
+     * its title, so the version holds the live identifier. Leaves the backend
+     * user in the workspace.
+     *
+     * @return array{int, int, string} live uid, version uid, live identifier
+     */
+    private function createSharingVersion(ActionService $actionService, string $liveValue): array
+    {
+        $liveUid = $this->createLiveRecord($actionService, ['api_key' => $liveValue]);
+        $liveId  = $this->fieldOf($liveUid);
+
+        $GLOBALS['BE_USER']->setWorkspace(self::WORKSPACE);
+        $actionService->modifyRecord(self::TABLE, $liveUid, ['title' => 'Workspace record']);
+        $versionUid = $this->versionUidOf($liveUid);
+        self::assertSame($liveId, $this->fieldOf($versionUid), 'The version shares the live identifier');
+
+        return [$liveUid, $versionUid, $liveId];
+    }
+
+    /**
+     * The value the vault form element submits when an editor replaces a
+     * stored secret: the new plaintext, the stored identifier and the
+     * checksum of the stored plaintext.
+     *
+     * @return array{value: string, _vault_identifier: string, _vault_checksum: string}
+     */
+    private function changedValue(string $newValue, string $identifier, string $storedValue): array
+    {
+        return [
+            'value'             => $newValue,
+            '_vault_identifier' => $identifier,
+            '_vault_checksum'   => $this->get(EncryptionServiceInterface::class)->calculateChecksum($storedValue),
+        ];
+    }
+
+    private function versionUidOf(int $liveUid): int
+    {
+        $queryBuilder = $this->getConnectionPool()->getQueryBuilderForTable(self::TABLE);
+        $queryBuilder->getRestrictions()->removeAll();
+
+        $uid = $queryBuilder
+            ->select('uid')
+            ->from(self::TABLE)
+            ->where(
+                $queryBuilder->expr()->eq('t3ver_oid', $queryBuilder->createNamedParameter($liveUid, Connection::PARAM_INT)),
+                $queryBuilder->expr()->eq('t3ver_wsid', $queryBuilder->createNamedParameter(self::WORKSPACE, Connection::PARAM_INT)),
+            )
+            ->executeQuery()
+            ->fetchOne();
+        self::assertNotFalse($uid, 'The first workspace save must have created a version');
+
+        return (int) $uid;
+    }
+
+    private function fieldOf(int $uid): string
+    {
+        $queryBuilder = $this->getConnectionPool()->getQueryBuilderForTable(self::TABLE);
+        $queryBuilder->getRestrictions()->removeAll();
+
+        $value = $queryBuilder
+            ->select('api_key')
+            ->from(self::TABLE)
+            ->where($queryBuilder->expr()->eq('uid', $queryBuilder->createNamedParameter($uid, Connection::PARAM_INT)))
+            ->executeQuery()
+            ->fetchOne();
+        self::assertIsString($value);
+
+        return $value;
+    }
+
+    private function auditEntries(string $identifier, string $reason): int
+    {
+        return $this->getConnectionPool()
+            ->getConnectionForTable('tx_nrvault_audit_log')
+            ->count('*', 'tx_nrvault_audit_log', ['secret_identifier' => $identifier, 'reason' => $reason]);
+    }
+}

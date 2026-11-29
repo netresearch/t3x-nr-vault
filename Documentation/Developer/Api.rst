@@ -587,6 +587,9 @@ migration paths write this link themselves. Inside a workspace the hooks link
 the live record, never the uid of a workspace version.
 Discarding a workspace version deletes a secret entered on that version once no row of the table holds the identifier any more, soft-deleted rows included.
 A version that shares the live record's secret therefore leaves it alone.
+A version starts with the live record's identifier. Writing its vault field stores a new secret for the version whenever another row holds the submitted identifier, and clearing the field only empties the version's field, so the live secret changes only through publishing.
+Publishing deletes the secret the live record held before once no row holds it any more.
+FlexForm vault fields do not get their own secret in a workspace yet (see `#604 <https://github.com/netresearch/t3x-nr-vault/issues/604>`__).
 A record soft-deleted by a cascade (a page delete, inline children, translations) or by publishing a delete placeholder keeps its secret, so a restore from the recycler finds it.
 A record deleted by its own delete command loses its secret at once, unless one of its workspace versions shares the identifier (see `#596 <https://github.com/netresearch/t3x-nr-vault/issues/596>`__).
 A delete in a workspace, of a table with workspace support, keeps the secret of a TCA vault field: core only turns the record's version into a delete placeholder there, and publishing that placeholder soft-deletes the live record, which keeps its secret as after a cascade.

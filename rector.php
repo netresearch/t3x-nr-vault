@@ -8,6 +8,7 @@
 declare(strict_types=1);
 
 use Rector\Config\RectorConfig;
+use Rector\DeadCode\Rector\ClassMethod\RemoveUnusedPublicMethodParameterRector;
 use Rector\Privatization\Rector\Property\PrivatizeFinalClassPropertyRector;
 use Ssch\TYPO3Rector\CodeQuality\General\GeneralUtilityMakeInstanceToConstructorPropertyRector;
 use Ssch\TYPO3Rector\Set\Typo3SetList;
@@ -60,6 +61,13 @@ return static function (RectorConfig $rectorConfig) use ($configure): void {
         PrivatizeFinalClassPropertyRector::class => [
             __DIR__ . '/Classes/Task',
             __DIR__ . '/Tests',
+        ],
+        // DataHandlerHook::processCmdmap_preProcess() is a TYPO3 hook: core
+        // always passes $pasteUpdate, and the tests call the hook with the
+        // argument list core uses. Dropping the unused trailing parameter
+        // would change that contract for no gain.
+        RemoveUnusedPublicMethodParameterRector::class => [
+            __DIR__ . '/Classes/Hook/DataHandlerHook.php',
         ],
     ]);
 };
