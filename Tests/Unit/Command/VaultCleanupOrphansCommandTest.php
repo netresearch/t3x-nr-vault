@@ -23,6 +23,8 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\MockObject\MockObject;
 use Symfony\Component\Console\Application;
+use Symfony\Component\Console\Input\ArrayInput;
+use Symfony\Component\Console\Output\BufferedOutput;
 use Symfony\Component\Console\Tester\CommandTester;
 use TYPO3\CMS\Core\Database\Connection;
 use TYPO3\CMS\Core\Database\ConnectionPool;
@@ -39,6 +41,10 @@ final class VaultCleanupOrphansCommandTest extends TestCase
     private const MSG_NO_TCA_SECRETS = 'No TCA-sourced secrets found';
 
     private const MSG_NO_ORPHANS = 'No orphaned secrets found';
+
+    private const MSG_CANCELLED = 'Cleanup cancelled';
+
+    private const DELETE_REASON = 'Orphan cleanup';
 
     private const IDENTIFIER = '01937b6e-4b6c-7abc-8def-0123456789ab';
 
@@ -225,7 +231,7 @@ final class VaultCleanupOrphansCommandTest extends TestCase
         $this->vaultService
             ->expects($this->once())
             ->method('delete')
-            ->with(self::IDENTIFIER, 'Orphan cleanup');
+            ->with(self::IDENTIFIER, self::DELETE_REASON);
 
         $this->commandTester->setInputs(['yes']);
         $exitCode = $this->commandTester->execute([]);
@@ -278,6 +284,111 @@ final class VaultCleanupOrphansCommandTest extends TestCase
 
         self::assertSame(0, $exitCode);
         self::assertStringContainsString('cancelled', $this->commandTester->getDisplay());
+    }
+
+    /**
+     * A run without a terminal (`-n`, cron, CI) cannot answer the question.
+     * Symfony answers it with its default, so the run used to report
+     * "Cleanup cancelled" with exit 0 and delete nothing (#588). It now says
+     * why nothing was deleted and fails.
+     */
+    #[Test]
+    public function aNonInteractiveRunWithoutForceDeletesNothingAndFails(): void
+    {
+        $this->listOneOrphan();
+        $this->vaultService->expects($this->never())->method('delete');
+
+        $exitCode = $this->commandTester->execute([], ['interactive' => false]);
+
+        self::assertSame(1, $exitCode);
+        $display = $this->commandTester->getDisplay();
+        self::assertStringContainsString('--force', $display);
+        self::assertStringNotContainsString(self::MSG_CANCELLED, $display);
+    }
+
+    /**
+     * Without -n, but with input at its end (cron with stdin from
+     * /dev/null), Symfony asks, reads end of input, answers with the
+     * default and only then marks the input non-interactive. That is no
+     * cancellation either.
+     */
+    #[Test]
+    public function aRunWhoseInputEndsBeforeTheAnswerDeletesNothingAndFails(): void
+    {
+        $this->listOneOrphan();
+        $this->vaultService->expects($this->never())->method('delete');
+
+        $command = new VaultCleanupOrphansCommand($this->vaultService, new OrphanReferenceChecker($this->connectionPool));
+        $input   = new ArrayInput([]);
+        $stream  = fopen('php://memory', 'r+');
+        self::assertIsResource($stream);
+        $input->setStream($stream);
+        $output = new BufferedOutput();
+
+        $exitCode = $command->run($input, $output);
+
+        self::assertSame(1, $exitCode);
+        $display = $output->fetch();
+        self::assertStringContainsString('--force', $display);
+        self::assertStringNotContainsString(self::MSG_CANCELLED, $display);
+    }
+
+    #[Test]
+    public function forceDeletesTheOrphansInANonInteractiveRun(): void
+    {
+        $this->listOneOrphan();
+        $this->vaultService
+            ->expects($this->once())
+            ->method('delete')
+            ->with(self::IDENTIFIER, self::DELETE_REASON);
+
+        $exitCode = $this->commandTester->execute(['--force' => true], ['interactive' => false]);
+
+        self::assertSame(0, $exitCode);
+        self::assertStringContainsString('Successfully deleted 1 orphaned secrets', $this->commandTester->getDisplay());
+    }
+
+    /**
+     * With --force the question is not asked: the "no" queued for it is
+     * never read.
+     */
+    #[Test]
+    public function forceSkipsTheQuestionInAnInteractiveRun(): void
+    {
+        $this->listOneOrphan();
+        $this->vaultService->expects($this->once())->method('delete');
+
+        $this->commandTester->setInputs(['no']);
+        $exitCode = $this->commandTester->execute(['--force' => true]);
+
+        self::assertSame(0, $exitCode);
+        self::assertStringNotContainsString('Delete 1 orphaned secrets?', $this->commandTester->getDisplay());
+    }
+
+    #[Test]
+    public function aDryRunWithForceDeletesNothing(): void
+    {
+        $this->listOneOrphan();
+        $this->vaultService->expects($this->never())->method('delete');
+
+        $exitCode = $this->commandTester->execute(['--dry-run' => true, '--force' => true], ['interactive' => false]);
+
+        self::assertSame(0, $exitCode);
+        self::assertStringContainsString('would be deleted', $this->commandTester->getDisplay());
+    }
+
+    #[Test]
+    public function hasForceOptionWithoutValue(): void
+    {
+        $command = new VaultCleanupOrphansCommand(
+            $this->vaultService,
+            new OrphanReferenceChecker($this->connectionPool),
+        );
+
+        $definition = $command->getDefinition();
+        self::assertTrue($definition->hasOption('force'));
+        self::assertSame('f', $definition->getOption('force')->getShortcut());
+        self::assertFalse($definition->getOption('force')->acceptValue());
     }
 
     #[Test]
@@ -744,7 +855,7 @@ final class VaultCleanupOrphansCommandTest extends TestCase
 
     /**
      * Kill MethodCallRemoval on $vaultService->delete() — MUST be called with
-     * exactly the 'Orphan cleanup' reason string.
+     * exactly the self::DELETE_REASON reason string.
      */
     #[Test]
     public function deletePassesOrphanCleanupReasonExactly(): void
@@ -762,7 +873,7 @@ final class VaultCleanupOrphansCommandTest extends TestCase
         $this->vaultService
             ->expects(self::once())
             ->method('delete')
-            ->with($uuid, 'Orphan cleanup');
+            ->with($uuid, self::DELETE_REASON);
 
         $this->commandTester->setInputs(['yes']);
         $this->commandTester->execute([]);
@@ -1112,7 +1223,7 @@ final class VaultCleanupOrphansCommandTest extends TestCase
     }
 
     /**
-     * Kill ConcatOperandRemoval on 'Cleanup cancelled' message.
+     * Kill ConcatOperandRemoval on self::MSG_CANCELLED message.
      */
     #[Test]
     public function displaysCancelledMessageOnNoConfirmation(): void
@@ -1132,7 +1243,7 @@ final class VaultCleanupOrphansCommandTest extends TestCase
         $exitCode = $this->commandTester->execute([]);
 
         self::assertSame(0, $exitCode);
-        self::assertStringContainsString('Cleanup cancelled', $this->commandTester->getDisplay());
+        self::assertStringContainsString(self::MSG_CANCELLED, $this->commandTester->getDisplay());
         // delete must NOT be called.
         $this->vaultService->expects(self::never())->method('delete');
     }
@@ -1190,6 +1301,22 @@ final class VaultCleanupOrphansCommandTest extends TestCase
 
         self::assertSame(0, $exitCode);
         self::assertStringContainsString(self::MSG_NO_ORPHANS, $this->commandTester->getDisplay());
+    }
+
+    /**
+     * One linked secret, 30 days old, whose record is gone.
+     */
+    private function listOneOrphan(): void
+    {
+        $this->vaultService->method('list')->willReturn([
+            $this->createSecretMetadata(
+                self::IDENTIFIER,
+                time() - 86400 * 30,
+                ['source' => 'tca_field', 'table' => 'tx_myext', 'field' => 'api_key', 'uid' => 1],
+            ),
+        ]);
+
+        $this->mockRecordDoesNotExist();
     }
 
     private function mockRecordExists(int $uid, bool $exists): void

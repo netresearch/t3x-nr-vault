@@ -1223,6 +1223,12 @@ Options
 --batch-size=N, -b N
    Number of secrets to check per batch (default: 100).
 
+--force, -f
+   Delete without the confirmation prompt. A live run that finds orphaned
+   secrets and cannot get an answer to the prompt (``-n``, or cron and CI with
+   no input) deletes nothing without ``--force``, says so and exits with 1. A
+   dry run, and a run that finds nothing to delete, exit with 0 as before.
+
 .. _command-cleanup-orphans-example:
 
 Example
@@ -1239,6 +1245,9 @@ Example
 
    # Clean up orphans for specific table only
    vendor/bin/typo3 vault:cleanup-orphans --table=tx_myext_settings
+
+   # Unattended run (cron, CI)
+   vendor/bin/typo3 vault:cleanup-orphans --retention-days=30 --force
 
 .. _command-audit-migrate-hmac:
 
