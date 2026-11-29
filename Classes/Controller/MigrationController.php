@@ -30,6 +30,9 @@ use TYPO3\CMS\Backend\Template\Components\ButtonBar;
 use TYPO3\CMS\Backend\Template\ModuleTemplate;
 use TYPO3\CMS\Backend\Template\ModuleTemplateFactory;
 use TYPO3\CMS\Core\Database\ConnectionPool;
+use TYPO3\CMS\Core\Database\Query\Restriction\EndTimeRestriction;
+use TYPO3\CMS\Core\Database\Query\Restriction\HiddenRestriction;
+use TYPO3\CMS\Core\Database\Query\Restriction\StartTimeRestriction;
 use TYPO3\CMS\Core\Http\RedirectResponse;
 use TYPO3\CMS\Core\Imaging\IconFactory;
 use TYPO3\CMS\Core\Imaging\IconSize;
@@ -505,8 +508,14 @@ final readonly class MigrationController
         }
 
         try {
+            // Hidden and time-scheduled rows hold plaintext too (#595);
+            // soft-deleted rows stay out, as in vault:migrate-field.
             $queryBuilder = $this->connectionPool->getQueryBuilderForTable($table);
-            $rows         = $queryBuilder
+            $restrictions = $queryBuilder->getRestrictions();
+            $restrictions->removeByType(HiddenRestriction::class);
+            $restrictions->removeByType(StartTimeRestriction::class);
+            $restrictions->removeByType(EndTimeRestriction::class);
+            $rows = $queryBuilder
                 ->select('uid', $column)
                 ->from($table)
                 ->where(

@@ -1,0 +1,176 @@
+<?php
+
+/*
+ * Copyright (c) 2025-2026 Netresearch DTT GmbH
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+
+declare(strict_types=1);
+
+namespace Netresearch\NrVault\Tests\Functional\Command;
+
+use Doctrine\DBAL\Schema\Table;
+use Doctrine\DBAL\Types\Types;
+use Netresearch\NrVault\Audit\AuditLogServiceInterface;
+use Netresearch\NrVault\Command\VaultMigrateFieldCommand;
+use Netresearch\NrVault\Domain\Dto\OrphanReference;
+use Netresearch\NrVault\Domain\Dto\SecretRecordLink;
+use Netresearch\NrVault\Service\VaultServiceInterface;
+use Netresearch\NrVault\Tests\Functional\AbstractVaultFunctionalTestCase;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Test;
+use Symfony\Component\Console\Tester\CommandTester;
+use TYPO3\CMS\Core\Database\ConnectionPool;
+use TYPO3\CMS\Core\Schema\TcaSchemaFactory;
+
+use function is_array;
+
+/**
+ * vault:migrate-field against a real table: the query that selects the
+ * records to migrate, which a stubbed ConnectionPool cannot check.
+ */
+#[CoversClass(VaultMigrateFieldCommand::class)]
+final class VaultMigrateFieldCommandTest extends AbstractVaultFunctionalTestCase
+{
+    private const FIXTURE_TABLE = 'tx_nrvault_test_migrate_field';
+
+    private const FIXTURE_COLUMN = 'api_key';
+
+    protected ?string $backendUserFixture = __DIR__ . '/../Fixtures/Users/be_users.csv';
+
+    /**
+     * The migration writes audit entries; the HMAC chain must still verify
+     * afterwards (Tests/AGENTS.md). The fixture TCA, the fixture table and
+     * the parent cleanup are removed even when it does not.
+     */
+    protected function tearDown(): void
+    {
+        try {
+            if (isset($GLOBALS['TYPO3_CONF_VARS'])) {
+                self::assertTrue(
+                    $this->get(AuditLogServiceInterface::class)->verifyHashChain()->isValid(),
+                    'The audit chain must verify after the scenario',
+                );
+            }
+        } finally {
+            try {
+                $tca = $GLOBALS['TCA'] ?? null;
+                if (is_array($tca) && isset($tca[self::FIXTURE_TABLE])) {
+                    unset($tca[self::FIXTURE_TABLE]);
+                    $GLOBALS['TCA'] = $tca;
+
+                    /** @phpstan-ignore method.internal */
+                    $this->get(TcaSchemaFactory::class)->rebuild($tca);
+                }
+
+                if (isset($GLOBALS['TYPO3_CONF_VARS'])) {
+                    $schemaManager = $this->get(ConnectionPool::class)
+                        ->getConnectionForTable(self::FIXTURE_TABLE)
+                        ->createSchemaManager();
+                    if ($schemaManager->tablesExist([self::FIXTURE_TABLE])) {
+                        $schemaManager->dropTable(self::FIXTURE_TABLE);
+                    }
+                }
+            } finally {
+                parent::tearDown();
+            }
+        }
+    }
+
+    /**
+     * Hidden and time-scheduled records are migrated too (#595); they used
+     * to be skipped by the default query restrictions. A soft-deleted record
+     * stays out.
+     */
+    #[Test]
+    public function hiddenAndTimeScheduledRecordsAreMigrated(): void
+    {
+        $this->createFixtureTable();
+        $connection = $this->get(ConnectionPool::class)->getConnectionForTable(self::FIXTURE_TABLE);
+        $now        = time();
+        $connection->insert(self::FIXTURE_TABLE, ['uid' => 1, self::FIXTURE_COLUMN => 'plain-visible']);
+        $connection->insert(self::FIXTURE_TABLE, ['uid' => 2, self::FIXTURE_COLUMN => 'plain-hidden', 'hidden' => 1]);
+        $connection->insert(self::FIXTURE_TABLE, ['uid' => 3, self::FIXTURE_COLUMN => 'plain-ended', 'endtime' => $now - 86400]);
+        $connection->insert(self::FIXTURE_TABLE, ['uid' => 4, self::FIXTURE_COLUMN => 'plain-later', 'starttime' => $now + 86400]);
+        $connection->insert(self::FIXTURE_TABLE, ['uid' => 5, self::FIXTURE_COLUMN => 'plain-deleted', 'deleted' => 1]);
+
+        $tester = new CommandTester($this->get(VaultMigrateFieldCommand::class));
+        $tester->setInputs(['yes']);
+
+        $exitCode = $tester->execute(['table' => self::FIXTURE_TABLE, 'field' => self::FIXTURE_COLUMN]);
+
+        self::assertSame(0, $exitCode, $tester->getDisplay());
+        $migrated = $this->migratedSecretsByUid();
+        self::assertSame([1, 2, 3, 4], array_keys($migrated));
+
+        $vaultService = $this->get(VaultServiceInterface::class);
+        foreach ($migrated as $identifier) {
+            $vaultService->delete($identifier, 'test cleanup');
+        }
+    }
+
+    /**
+     * The identifiers of the secrets the migration linked to the fixture
+     * table, by the uid of their record.
+     *
+     * @return array<int, string>
+     */
+    private function migratedSecretsByUid(): array
+    {
+        $byUid = [];
+        foreach ($this->get(VaultServiceInterface::class)->list() as $secret) {
+            $reference = SecretRecordLink::referenceFrom($secret->metadata);
+            if ($reference instanceof OrphanReference && $reference->table === self::FIXTURE_TABLE) {
+                $byUid[$reference->uid] = $secret->identifier;
+            }
+        }
+
+        ksort($byUid);
+
+        return $byUid;
+    }
+
+    /**
+     * A table with the soft delete and enable columns of a TCA table, so the
+     * default query restrictions apply to it.
+     */
+    private function createFixtureTable(): void
+    {
+        $schemaManager = $this->get(ConnectionPool::class)
+            ->getConnectionForTable(self::FIXTURE_TABLE)
+            ->createSchemaManager();
+
+        // Explicit uids, no auto-increment: setPrimaryKey() is deprecated
+        // and its replacement needs doctrine/dbal 4.3.
+        $table = new Table(self::FIXTURE_TABLE);
+        $table->addColumn('uid', Types::INTEGER, ['unsigned' => true]);
+        $table->addColumn('deleted', Types::SMALLINT, ['default' => 0]);
+        $table->addColumn('hidden', Types::SMALLINT, ['default' => 0]);
+        $table->addColumn('starttime', Types::INTEGER, ['default' => 0]);
+        $table->addColumn('endtime', Types::INTEGER, ['default' => 0]);
+        $table->addColumn(self::FIXTURE_COLUMN, Types::TEXT, ['notnull' => false]);
+        $table->addUniqueIndex(['uid']);
+
+        $schemaManager->createTable($table);
+
+        $tca = $GLOBALS['TCA'] ?? null;
+        self::assertIsArray($tca);
+        $tca[self::FIXTURE_TABLE] = [
+            'ctrl' => [
+                'title'         => self::FIXTURE_TABLE,
+                'delete'        => 'deleted',
+                'enablecolumns' => ['disabled' => 'hidden', 'starttime' => 'starttime', 'endtime' => 'endtime'],
+            ],
+            'columns' => [
+                self::FIXTURE_COLUMN => ['config' => ['type' => 'input']],
+                'hidden'             => ['config' => ['type' => 'check']],
+                'starttime'          => ['config' => ['type' => 'datetime']],
+                'endtime'            => ['config' => ['type' => 'datetime']],
+            ],
+        ];
+        $GLOBALS['TCA'] = $tca;
+
+        /** @phpstan-ignore method.internal */
+        $this->get(TcaSchemaFactory::class)->rebuild($tca);
+    }
+}

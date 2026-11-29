@@ -1,0 +1,1 @@
+- The migration module, its scan and `vault:migrate-field` read hidden records and records outside their start or end time. They used the default query restrictions, so those records kept their plaintext while the column was reported as migrated, and the scan did not count them. Soft-deleted records stay out, as `vault:migrate-field` already excluded them (#595).

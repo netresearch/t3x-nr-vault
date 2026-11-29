@@ -1101,6 +1101,10 @@ Migrate existing plaintext database field values to vault storage.
 
    vendor/bin/typo3 vault:migrate-field <table> <field> [options]
 
+Hidden records and records outside their start and end time are migrated too;
+soft-deleted records are not. The migration module in the backend selects the
+same rows, and its scan counts the same rows.
+
 .. _command-migrate-field-arguments:
 
 Arguments
