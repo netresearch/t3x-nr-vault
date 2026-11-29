@@ -345,6 +345,16 @@ final class DataHandlerHook
             return;
         }
 
+        // In a workspace core never deletes a live row of a workspace-aware
+        // table. It turns the record's version into a delete placeholder, and
+        // the live record keeps its secret until the deletion is published;
+        // or it discards a row that exists only in the workspace, whose secret
+        // processCmdmap_discardAction() hands to the discard settle step
+        // (#590).
+        if ($this->workspaceOf($dataHandler) > 0 && $this->isWorkspaceAware($table)) {
+            return;
+        }
+
         // Read the whole row: the vault fields hold the UUIDs, and the FlexForm
         // preflight below resolves its data structure from the record-type
         // columns.
