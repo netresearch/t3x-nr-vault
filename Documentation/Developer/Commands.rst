@@ -1097,8 +1097,34 @@ vault:migrate-field
 Migrate existing plaintext database field values to vault storage. Each value
 is stored as a new secret with a UUID v7 identifier, and the identifier
 replaces the value in the field. The write names the value that was read: a
-record edited in between keeps the edit, and its row is reported as
-"secret <identifier> stored, field not updated".
+record edited in between keeps the edit.
+
+A row whose field was not written is reported as ``UID <uid>: secret
+<identifier> stored, field not updated: <reason>``, and the command exits
+with 1. The secret exists and no record references it. Do not run the
+migration again for such a row, which would store the value a second time.
+What to do depends on the reason:
+
+``the record changed since it was read``
+   The field keeps the newer value. Check it: if it is still plaintext,
+   migrate that row again; then delete the unused secret with
+   :ref:`vault:delete <command-delete>`.
+
+``N rows hold this UID``
+   The ``--uid-field`` value is not unique. Each of those rows got its value
+   back. Migrate them with a unique ``--uid-field`` and delete the unused
+   secret.
+
+Any other reason (a database error)
+   Check that the field still holds the value that was read, then write the
+   identifier into it by hand.
+
+.. note::
+
+   On a column with a case-insensitive collation (the MySQL and MariaDB
+   default), an edit that changes only the letter case between the read and
+   the write still matches and is replaced by the identifier of the value
+   that was read.
 
 .. code-block:: bash
    :caption: Command syntax
@@ -1140,10 +1166,7 @@ Options
 
 --clear-source
    Deprecated, has no effect. It used to empty the field after the store; the
-   field now holds the vault identifier instead. A field that cannot be written
-   is reported as "secret <identifier> stored, field not updated" and the
-   command exits with 1: write that identifier into the field by hand instead
-   of running the migration again, which would store the value a second time.
+   field now holds the vault identifier instead.
 
 --uid-field=NAME
    Name of the UID field (default: uid). Only with ``uid`` does a migrated

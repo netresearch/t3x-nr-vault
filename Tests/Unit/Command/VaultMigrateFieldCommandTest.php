@@ -444,10 +444,11 @@ final class VaultMigrateFieldCommandTest extends TestCase
 
     /**
      * A --uid-field column need not be unique. A write that matched several
-     * rows is reported with the count instead of as success.
+     * rows is written back to the value it replaced, so no row references a
+     * secret stored for another one, and the row is reported.
      */
     #[Test]
-    public function aWriteThatMatchedSeveralRowsIsReported(): void
+    public function aWriteThatMatchedSeveralRowsIsUndoneAndReported(): void
     {
         $stored = $this->captureStoredIdentifiers();
         $this->mockTableAndFieldExist('api_key');
@@ -459,10 +460,37 @@ final class VaultMigrateFieldCommandTest extends TestCase
             'field' => 'api_key',
         ]);
 
+        self::assertSame([['api_key', $stored[0]], ['api_key', 'first']], $this->writtenColumns->getArrayCopy());
         $display = preg_replace(self::WHITESPACE_RUN, ' ', $this->commandTester->getDisplay());
         self::assertIsString($display);
         self::assertStringContainsString(self::FIRST_ROW_SECRET . $stored[0] . ' stored, field not updated: 2 rows hold this UID', $display);
         self::assertSame(1, $exitCode);
+    }
+
+    /**
+     * A --uid-field value that is no number is bound as it is: cast to int,
+     * "customer-A" would name the row with the value 0. The report names it
+     * as it is too.
+     */
+    #[Test]
+    public function aNonNumericUidFieldValueIsWrittenAndReportedAsItIs(): void
+    {
+        $stored = $this->captureStoredIdentifiers();
+        $this->mockTableAndFieldExist('api_key');
+        $this->mockQueryReturnsRecords([['legacy_id' => 'customer-A', 'api_key' => 'first']], null, 0);
+
+        $this->commandTester->setInputs(['yes']);
+        $this->commandTester->execute([
+            'table'       => 'tx_myext_settings',
+            'field'       => 'api_key',
+            '--uid-field' => 'legacy_id',
+        ]);
+
+        self::assertContains('customer-A', $this->boundParameters->getArrayCopy());
+        self::assertNotContains(0, $this->boundParameters->getArrayCopy());
+        $display = preg_replace(self::WHITESPACE_RUN, ' ', $this->commandTester->getDisplay());
+        self::assertIsString($display);
+        self::assertStringContainsString('UID customer-A: secret ' . $stored[0] . ' stored, field not updated', $display);
     }
 
     /**

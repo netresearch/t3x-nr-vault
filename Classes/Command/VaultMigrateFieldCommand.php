@@ -324,43 +324,50 @@ final class VaultMigrateFieldCommand extends Command
 
             $this->vaultService->store($identifier, $valueStr, ['metadata' => $metadata]);
         } catch (VaultException|DbalException $e) {
-            return ['stored' => false, 'error' => sprintf('UID %d: %s', $uid, $e->getMessage())];
+            return ['stored' => false, 'error' => sprintf('UID %s: %s', $uid, $e->getMessage())];
         } finally {
             if (is_string($value)) {
                 sodium_memzero($value);
             }
         }
 
-        return ['stored' => true, 'error' => $this->writeIdentifierAfterStore($table, $field, $uidField, $uidInt, $valueStr, $identifier)];
+        return ['stored' => true, 'error' => $this->writeIdentifierAfterStore($table, $field, $uidField, $uid, $valueStr, $identifier)];
     }
 
     /**
      * Write the identifier of a value the vault now holds into its field. A
      * failure is reported with the identifier: the secret exists, nothing
      * references it, and a re-run would store the value a second time.
+     *
+     * The uid stays as read: a --uid-field column may hold strings.
      */
     private function writeIdentifierAfterStore(
         string $table,
         string $field,
         string $uidField,
-        int $uid,
+        int|string $uid,
         #[SensitiveParameter]
         string $value,
         string $identifier,
     ): ?string {
         try {
-            $written = $this->writeIdentifier($table, $field, $uidField, $uid, $value, $identifier);
+            $written = $this->replaceFieldValue($table, $field, $uidField, $uid, $value, $identifier);
             if ($written === 1) {
                 return null;
             }
 
-            // A --uid-field column need not be unique.
-            $reason = $written === 0 ? 'the record changed since it was read' : sprintf('%d rows hold this UID', $written);
+            $reason = 'the record changed since it was read';
+            if ($written > 1) {
+                // A --uid-field column need not be unique. Every row it
+                // matched held the same value; give each its value back.
+                $this->replaceFieldValue($table, $field, $uidField, $uid, $identifier, $value);
+                $reason = sprintf('%d rows hold this UID', $written);
+            }
         } catch (DbalException $e) {
             $reason = $e->getMessage();
         }
 
-        return sprintf('UID %d: secret %s stored, field not updated: %s', $uid, $identifier, $reason);
+        return sprintf('UID %s: secret %s stored, field not updated: %s', $uid, $identifier, $reason);
     }
 
     /**
@@ -530,27 +537,28 @@ final class VaultMigrateFieldCommand extends Command
     }
 
     /**
-     * Replace the value in the field with its identifier, but only while the
-     * field still holds the value that was read: an edit made in between is
-     * kept. Returns the number of rows written.
+     * Replace the field's value, but only while the field still holds the
+     * expected one: an edit made in between is kept. Returns the number of
+     * rows written.
      */
-    private function writeIdentifier(
+    private function replaceFieldValue(
         string $table,
         string $field,
         string $uidField,
-        int $uid,
+        int|string $uid,
         #[SensitiveParameter]
-        string $value,
-        string $identifier,
+        string $expected,
+        #[SensitiveParameter]
+        string $replacement,
     ): int {
         $queryBuilder = $this->connectionPool->getQueryBuilderForTable($table);
 
         return $queryBuilder
             ->update($table)
-            ->set($field, $identifier)
+            ->set($field, $replacement)
             ->where(
                 $queryBuilder->expr()->eq($uidField, $queryBuilder->createNamedParameter($uid)),
-                $queryBuilder->expr()->eq($field, $queryBuilder->createNamedParameter($value)),
+                $queryBuilder->expr()->eq($field, $queryBuilder->createNamedParameter($expected)),
             )
             ->executeStatement();
     }
