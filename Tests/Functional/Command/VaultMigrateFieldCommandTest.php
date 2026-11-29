@@ -15,12 +15,14 @@ use Netresearch\NrVault\Audit\AuditLogServiceInterface;
 use Netresearch\NrVault\Command\VaultMigrateFieldCommand;
 use Netresearch\NrVault\Domain\Dto\OrphanReference;
 use Netresearch\NrVault\Domain\Dto\SecretRecordLink;
+use Netresearch\NrVault\Hook\RecordLinkFactoryInterface;
 use Netresearch\NrVault\Service\VaultServiceInterface;
 use Netresearch\NrVault\Tests\Functional\AbstractVaultFunctionalTestCase;
 use Netresearch\NrVault\Utility\IdentifierValidator;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Component\Console\Tester\CommandTester;
+use TYPO3\CMS\Core\Database\Connection;
 use TYPO3\CMS\Core\Database\ConnectionPool;
 use TYPO3\CMS\Core\Schema\TcaSchemaFactory;
 
@@ -77,6 +79,83 @@ final class VaultMigrateFieldCommandTest extends AbstractVaultFunctionalTestCase
                 parent::tearDown();
             }
         }
+    }
+
+    /**
+     * The write names the value that was read. An edit made between the read
+     * and the write, here by the record link lookup that runs in between,
+     * survives; the row is reported and the run fails.
+     */
+    #[Test]
+    public function anEditBetweenTheReadAndTheWriteIsKept(): void
+    {
+        $this->createFixtureTable();
+        $connection = $this->get(ConnectionPool::class)->getConnectionForTable(self::FIXTURE_TABLE);
+        $connection->insert(self::FIXTURE_TABLE, ['uid' => 1, self::FIXTURE_COLUMN => 'read-plaintext']);
+
+        $links   = $this->get(RecordLinkFactoryInterface::class);
+        $editing = new class ($links, $connection, self::FIXTURE_TABLE, self::FIXTURE_COLUMN) implements RecordLinkFactoryInterface {
+            public function __construct(
+                private readonly RecordLinkFactoryInterface $links,
+                private readonly Connection $connection,
+                private readonly string $table,
+                private readonly string $column,
+            ) {}
+
+            public function forField(string $source, string $table, string $field, int $uid, array $extra = []): array
+            {
+                $this->connection->update($this->table, [$this->column => 'edited-plaintext'], ['uid' => $uid]);
+
+                return $this->links->forField($source, $table, $field, $uid, $extra);
+            }
+
+            public function forFlexField(string $source, string $table, string $flexField, int $uid, array $extra = []): array
+            {
+                return $this->links->forFlexField($source, $table, $flexField, $uid, $extra);
+            }
+
+            public function liveUid(string $table, int $uid): int
+            {
+                return $this->links->liveUid($table, $uid);
+            }
+        };
+
+        $command = new VaultMigrateFieldCommand($this->get(VaultServiceInterface::class), $this->get(ConnectionPool::class), $editing);
+        $tester  = new CommandTester($command);
+        $tester->setInputs(['yes']);
+
+        $exitCode = $tester->execute(['table' => self::FIXTURE_TABLE, 'field' => self::FIXTURE_COLUMN]);
+
+        self::assertSame(1, $exitCode, $tester->getDisplay());
+        self::assertSame('edited-plaintext', $connection->select([self::FIXTURE_COLUMN], self::FIXTURE_TABLE, ['uid' => 1])->fetchOne());
+        self::assertStringContainsString('the record changed since it was read', (string) preg_replace('/\s+/', ' ', $tester->getDisplay()));
+    }
+
+    /**
+     * Two rows that share a --uid-field value and their plaintext: the first
+     * write matches both. Both get their plaintext back, and so does the
+     * second attempt; the run fails.
+     */
+    #[Test]
+    public function rowsThatShareTheUidFieldValueKeepTheirValue(): void
+    {
+        $this->createFixtureTable();
+        $connection = $this->get(ConnectionPool::class)->getConnectionForTable(self::FIXTURE_TABLE);
+        $connection->insert(self::FIXTURE_TABLE, ['uid' => 1, 'legacy_id' => 'customer-A', self::FIXTURE_COLUMN => 'shared-plaintext']);
+        $connection->insert(self::FIXTURE_TABLE, ['uid' => 2, 'legacy_id' => 'customer-A', self::FIXTURE_COLUMN => 'shared-plaintext']);
+
+        $tester = new CommandTester($this->get(VaultMigrateFieldCommand::class));
+        $tester->setInputs(['yes']);
+
+        $exitCode = $tester->execute(['table' => self::FIXTURE_TABLE, 'field' => self::FIXTURE_COLUMN, '--uid-field' => 'legacy_id']);
+
+        self::assertSame(1, $exitCode, $tester->getDisplay());
+        self::assertSame(
+            ['shared-plaintext', 'shared-plaintext'],
+            $connection->select([self::FIXTURE_COLUMN], self::FIXTURE_TABLE, [], [], ['uid' => 'ASC'])->fetchFirstColumn(),
+        );
+        self::assertStringContainsString('UID customer-A: secret ', $tester->getDisplay());
+        self::assertStringContainsString('2 rows hold this UID', (string) preg_replace('/\s+/', ' ', $tester->getDisplay()));
     }
 
     /**
@@ -173,6 +252,7 @@ final class VaultMigrateFieldCommandTest extends AbstractVaultFunctionalTestCase
         $table = new Table(self::FIXTURE_TABLE);
         $table->addColumn('uid', Types::INTEGER, ['unsigned' => true]);
         $table->addColumn('deleted', Types::SMALLINT, ['default' => 0]);
+        $table->addColumn('legacy_id', Types::STRING, ['length' => 32, 'default' => '']);
         $table->addColumn('hidden', Types::SMALLINT, ['default' => 0]);
         $table->addColumn('starttime', Types::INTEGER, ['default' => 0]);
         $table->addColumn('endtime', Types::INTEGER, ['default' => 0]);

@@ -1162,7 +1162,11 @@ Options
    Additional WHERE clause to filter records (e.g., ``pid=1``).
 
 --force, -f
-   Migrate even if field already contains vault identifiers.
+   Migrate even if field already contains vault identifiers. Such a value is
+   taken as plaintext: it is stored as a new secret and replaced by that
+   secret's identifier, so a field that referenced a secret then references a
+   secret holding the old identifier. Use it only for plaintext values that
+   happen to look like identifiers.
 
 --clear-source
    Deprecated, has no effect. It used to empty the field after the store; the
