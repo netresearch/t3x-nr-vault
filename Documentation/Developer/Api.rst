@@ -589,8 +589,9 @@ Discarding a workspace version deletes a secret entered on that version once no 
 A version that shares the live record's secret therefore leaves it alone.
 A record soft-deleted by a cascade (a page delete, inline children, translations) or by publishing a delete placeholder keeps its secret, so a restore from the recycler finds it.
 A record deleted by its own delete command loses its secret at once, unless one of its workspace versions shares the identifier (see `#596 <https://github.com/netresearch/t3x-nr-vault/issues/596>`__).
-A delete in a workspace, of a table with workspace support, keeps the secret: core only turns the record's version into a delete placeholder there, and publishing that placeholder soft-deletes the live record, which keeps its secret as after a cascade.
-A record that exists only in the workspace is discarded by such a delete, and its secret is deleted as on any discard.
+A delete in a workspace, of a table with workspace support, keeps the secret of a TCA vault field: core only turns the record's version into a delete placeholder there, and publishing that placeholder soft-deletes the live record, which keeps its secret as after a cascade.
+A record that exists only in the workspace is discarded by such a delete, and its secret is deleted with it, behind the same delete check as a live delete.
+FlexForm vault fields are not covered (see `#604 <https://github.com/netresearch/t3x-nr-vault/issues/604>`__).
 Orphan cleanup removes a kept secret that has a record link once the record is gone; a secret created before the link was introduced has none and stays.
 A discard while no DataHandler command map is being processed keeps the secret; core's ``cleanup:versions`` command is such a caller.
 A ``deleteAction()`` inside a command, as ``version_swap`` makes, is handled.

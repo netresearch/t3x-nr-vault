@@ -875,23 +875,47 @@ final class DataHandlerHookTest extends TestCase
     }
 
     /**
-     * In a workspace core deletes no live row of a workspace-aware table, so
-     * a delete there neither reads the record nor deletes a secret (#590).
+     * In a workspace core deletes no live row of a workspace-aware table: it
+     * creates a delete placeholder, so the live record keeps its secrets
+     * (#590).
      */
     #[Test]
-    public function aDeleteInAWorkspaceKeepsTheSecrets(): void
+    public function aDeleteOfALiveRecordInAWorkspaceKeepsTheSecrets(): void
     {
-        $this->mockTcaSchemaForTable('tx_test', [
-            'api_key' => ['type' => 'input', 'renderType' => 'vaultSecret'],
-        ]);
-        $GLOBALS['TCA']['tx_test']['ctrl']['versioningWS'] = true;
-        $this->dataHandler->BE_USER                        = $this->backendUserIn(1);
-
-        $this->connectionPool->expects(self::never())->method('getConnectionForTable');
+        $this->mockWorkspaceDeleteOf(['uid' => 42, 't3ver_wsid' => 0, 't3ver_oid' => 0, 't3ver_state' => 0, 'api_key' => self::EXISTING_UUID]);
         $this->vaultService->expects(self::never())->method('assertDeletable');
         $this->vaultService->expects(self::never())->method('delete');
 
         $this->subject->processCmdmap_preProcess('delete', 'tx_test', 42, null, $this->dataHandler, false);
+    }
+
+    /**
+     * A modified version stands in for its live record; TYPO3 14 deletes the
+     * live record, which turns the version into a delete placeholder.
+     */
+    #[Test]
+    public function aDeleteOfAModifiedVersionInAWorkspaceKeepsTheSecrets(): void
+    {
+        $this->mockWorkspaceDeleteOf(['uid' => 43, 't3ver_wsid' => 1, 't3ver_oid' => 42, 't3ver_state' => 0, 'api_key' => self::EXISTING_UUID]);
+        $this->vaultService->expects(self::never())->method('assertDeletable');
+        $this->vaultService->expects(self::never())->method('delete');
+
+        $this->subject->processCmdmap_preProcess('delete', 'tx_test', 43, null, $this->dataHandler, false);
+    }
+
+    /**
+     * A record that exists only in the workspace is discarded by the delete;
+     * its secret goes with it behind the same preflight as a live delete, so
+     * a refused secret delete still keeps the record.
+     */
+    #[Test]
+    public function aDeleteOfAWorkspaceOnlyRecordRunsThePreflight(): void
+    {
+        $this->mockWorkspaceDeleteOf(['uid' => 44, 't3ver_wsid' => 1, 't3ver_oid' => 0, 't3ver_state' => 1, 'api_key' => self::EXISTING_UUID]);
+        $this->vaultService->expects(self::once())->method('assertDeletable')->with(self::EXISTING_UUID);
+        $this->vaultService->expects(self::once())->method('delete')->with(self::EXISTING_UUID, 'Record deleted');
+
+        $this->subject->processCmdmap_preProcess('delete', 'tx_test', 44, null, $this->dataHandler, false);
     }
 
     /**
@@ -2839,6 +2863,24 @@ final class DataHandlerHookTest extends TestCase
         $this->subject->processCmdmap_preProcess('version', 'tx_test', 7, $command, $this->dataHandler, false);
         $this->subject->processCmdmap_discardAction('tx_test', 7, $record);
         $this->subject->processCmdmap_postProcess('version', 'tx_test', 7, $command, $this->dataHandler, false);
+    }
+
+    /**
+     * A workspace-aware tx_test whose delete preProcess reads $row, with no
+     * other row holding its identifier, in workspace 1.
+     *
+     * @param array<string, mixed> $row
+     */
+    private function mockWorkspaceDeleteOf(array $row): void
+    {
+        $this->mockDiscard(holders: 0);
+        $this->dataHandler->BE_USER = $this->backendUserIn(1);
+
+        $result = $this->createMock(Result::class);
+        $result->method('fetchAssociative')->willReturn($row);
+        $connection = $this->createMock(Connection::class);
+        $connection->method('select')->willReturn($result);
+        $this->connectionPool->method('getConnectionForTable')->willReturn($connection);
     }
 
     private function backendUserIn(int $workspace): BackendUserAuthentication&MockObject

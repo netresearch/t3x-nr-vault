@@ -345,16 +345,6 @@ final class DataHandlerHook
             return;
         }
 
-        // In a workspace core never deletes a live row of a workspace-aware
-        // table. It turns the record's version into a delete placeholder, and
-        // the live record keeps its secret until the deletion is published;
-        // or it discards a row that exists only in the workspace, whose secret
-        // processCmdmap_discardAction() hands to the discard settle step
-        // (#590).
-        if ($this->workspaceOf($dataHandler) > 0 && $this->isWorkspaceAware($table)) {
-            return;
-        }
-
         // Read the whole row: the vault fields hold the UUIDs, and the FlexForm
         // preflight below resolves its data structure from the record-type
         // columns.
@@ -368,6 +358,14 @@ final class DataHandlerHook
         )->fetchAssociative();
 
         if ($record === false) {
+            return;
+        }
+
+        // In a workspace core never deletes a live row of a workspace-aware
+        // table: a delete of the live record, or of its modified version,
+        // turns that version into a delete placeholder, and the live record
+        // keeps its secret until the deletion is published (#590).
+        if ($this->deleteMakesAPlaceholder($table, $record, $dataHandler)) {
             return;
         }
 
@@ -661,6 +659,32 @@ final class DataHandlerHook
             static fn (DataHandler $handler): bool => $handler !== $dataHandler,
         ));
         unset($this->discardedVersionSecrets[$handlerId], $this->duplicationCommands[$handlerId]);
+    }
+
+    /**
+     * Does a delete command for this row, in the DataHandler user's
+     * workspace, make core keep the live record behind a delete placeholder?
+     * That is the case for a live row and for a modified version (TYPO3 14
+     * deletes its live record; 13.4 discards the version, and the discard
+     * settle step deletes a secret only it held). A row that exists only in
+     * the workspace, or a placeholder, is discarded instead: its own secrets
+     * go with it, behind the same preflight as a live delete.
+     *
+     * @param array<string, mixed> $record
+     */
+    private function deleteMakesAPlaceholder(string $table, array $record, DataHandler $dataHandler): bool
+    {
+        if ($this->workspaceOf($dataHandler) <= 0 || !$this->isWorkspaceAware($table)) {
+            return false;
+        }
+
+        $recordWorkspace = $record['t3ver_wsid'] ?? 0;
+        $liveUid         = $record['t3ver_oid'] ?? 0;
+        $versionState    = $record['t3ver_state'] ?? 0;
+
+        return !is_numeric($recordWorkspace)
+            || (int) $recordWorkspace === 0
+            || (is_numeric($liveUid) && (int) $liveUid > 0 && is_numeric($versionState) && (int) $versionState === 0);
     }
 
     /**
