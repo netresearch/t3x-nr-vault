@@ -1099,6 +1099,11 @@ is stored as a new secret with a UUID v7 identifier, and the identifier
 replaces the value in the field. The write names the value that was read: a
 record edited in between keeps the edit.
 
+Hidden records and records outside their start and end time are migrated too;
+soft-deleted records are not. The migration module in the backend and its scan
+apply the same visibility rules; which values they then skip as identifiers
+differs.
+
 A row whose field was not written is reported as ``UID <uid>: secret
 <identifier> stored, field not updated: <reason>``, and the command exits
 with 1. The secret exists and no record references it. Do not run the
@@ -1130,11 +1135,6 @@ Any other reason (a database error)
    :caption: Command syntax
 
    vendor/bin/typo3 vault:migrate-field <table> <field> [options]
-
-Hidden records and records outside their start and end time are migrated too;
-soft-deleted records are not. The migration module in the backend and its scan
-apply the same visibility rules; which values they then skip as identifiers
-differs.
 
 .. _command-migrate-field-arguments:
 
