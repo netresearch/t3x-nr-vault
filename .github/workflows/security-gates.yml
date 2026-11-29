@@ -158,6 +158,37 @@ jobs:
             --coverage=.Build/logs-security \
             --no-progress
 
+      # A score is only measured when every killed mutant was killed by a test
+      # run that executed tests. A mutant whose PHPUnit run executes no tests
+      # fails that run and counts as killed: with an unreadable PHPUnit baseline
+      # every mutant did, and the ratchet read 100 % (#611). Reads the JSON log
+      # infection-security.json5 writes.
+      - name: Check that every killed mutant ran tests
+        if: ${{ !cancelled() }}
+        env:
+          INFECTION_JSON: .Build/infection-security/infection.json
+        run: |
+          set -euo pipefail
+          if [ ! -s "$INFECTION_JSON" ]; then
+            echo "::error title=Infection ran no mutant::Infection wrote no report, so no score was measured. The output of the step above says why."
+            exit 1
+          fi
+          counts=$(jq -r '[.stats.totalMutantsCount, .stats.killedCount, (.killed | length), ([.killed[] | select(.processOutput | test("No tests executed"))] | length)] | @tsv' "$INFECTION_JSON")
+          read -r total killed listed empty <<<"$counts"
+          if [ "$total" -eq 0 ]; then
+            echo "::error title=Infection ran no mutant::Infection generated no mutant, so no score was measured. Check the source directories of the Infection configuration."
+            exit 1
+          fi
+          if [ "$listed" -ne "$killed" ]; then
+            echo "::error title=Infection report incomplete::The report counts ${killed} killed mutants but lists ${listed}, so their test runs cannot be checked."
+            exit 1
+          fi
+          if [ "$empty" -gt 0 ]; then
+            echo "::error title=Mutants killed without tests::${empty} of ${killed} killed mutants were counted as killed although their test run executed no tests (\"No tests executed\"), so the score is not measured. Run the suite with Infection's copy of the PHPUnit configuration to see why."
+            exit 1
+          fi
+          echo "Infection report: ${killed} killed mutants, each by a test run that executed tests."
+
       - name: Upload mutation report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

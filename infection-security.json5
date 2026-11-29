@@ -45,7 +45,12 @@
     // (nonce uniqueness, envelope robustness, tamper rejection); measuring these
     // directories against the Unit suite alone would understate the real mutant
     // coverage and set the ratchet far below what the suite actually achieves.
-    "testFrameworkOptions": "--testsuite=Unit,Fuzz",
+    // --use-baseline: Infection runs PHPUnit with a copy of Build/phpunit.xml in
+    // tmpDir, where its `../phpunit-baseline.xml` names no file, and it does not
+    // rewrite that attribute. Every mutant's test run then executed no tests and
+    // counted as killed (#611). PHPUnit resolves the option from the project root
+    // and prefers it over the attribute.
+    "testFrameworkOptions": "--testsuite=Unit,Fuzz --use-baseline=phpunit-baseline.xml",
     "mutators": {
         "@default": true,
         // The same mutator set as infection.json5 so the two runs stay comparable.
