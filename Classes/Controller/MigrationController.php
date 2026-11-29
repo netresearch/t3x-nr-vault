@@ -74,6 +74,8 @@ final readonly class MigrationController
 
     private const ROW_IDENTIFIER_TAKEN = 'identifier_taken';
 
+    private const UID_PLACEHOLDER = '{uid}';
+
     /**
      * Allowed actions for this controller.
      *
@@ -518,7 +520,7 @@ final readonly class MigrationController
             // store would overwrite the previous row's secret, and the record
             // link would name only the last row, so orphan cleanup could
             // delete a secret the other rows still hold.
-            if (!str_contains($identifierPattern, '{uid}') && $this->countRowsToMigrate($rows, $column, $identifierPattern) > 1) {
+            if (!str_contains($identifierPattern, self::UID_PLACEHOLDER) && $this->countRowsToMigrate($rows, $column, $identifierPattern) > 1) {
                 return MigrationResult::error($table, $column, 'The identifier pattern must contain {uid} to migrate more than one row');
             }
 
@@ -593,7 +595,7 @@ final readonly class MigrationController
         $valueVal = $row[$column] ?? '';
         $value    = is_string($valueVal) ? $valueVal : '';
 
-        $identifier = str_replace('{uid}', (string) $uid, $identifierPattern);
+        $identifier = str_replace(self::UID_PLACEHOLDER, (string) $uid, $identifierPattern);
         $label      = sprintf('%s (uid %d)', $identifier, $uid);
 
         if (IdentifierValidator::looksLikeVaultIdentifier($value) || hash_equals($identifier, $value)) {
@@ -661,7 +663,7 @@ final readonly class MigrationController
             $value  = $row[$column] ?? '';
             if (is_string($value)
                 && !IdentifierValidator::looksLikeVaultIdentifier($value)
-                && !hash_equals(str_replace('{uid}', (string) $uid, $identifierPattern), $value)) {
+                && !hash_equals(str_replace(self::UID_PLACEHOLDER, (string) $uid, $identifierPattern), $value)) {
                 ++$count;
             }
         }
