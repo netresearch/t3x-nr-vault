@@ -11,6 +11,8 @@ namespace Netresearch\NrVault\Command;
 
 use Doctrine\DBAL\Exception as DbalException;
 use Netresearch\NrVault\Domain\Dto\SecretRecordLink;
+use Netresearch\NrVault\Exception\AccessDeniedException;
+use Netresearch\NrVault\Exception\SecretNotFoundException;
 use Netresearch\NrVault\Exception\VaultException;
 use Netresearch\NrVault\Hook\RecordLinkFactoryInterface;
 use Netresearch\NrVault\Service\VaultServiceInterface;
@@ -98,7 +100,7 @@ final class VaultMigrateFieldCommand extends Command
                 'force',
                 'f',
                 InputOption::VALUE_NONE,
-                'Migrate even if field already contains vault identifiers',
+                'Also migrate values that look like vault identifiers but name no secret',
             )
             ->addOption(
                 'clear-source',
@@ -203,6 +205,7 @@ final class VaultMigrateFieldCommand extends Command
             $table,
             $field,
             $uidField,
+            $force,
             $progressBar,
         );
 
@@ -257,6 +260,7 @@ final class VaultMigrateFieldCommand extends Command
         string $table,
         string $field,
         string $uidField,
+        bool $force,
         ProgressBar $progressBar,
     ): array {
         $migrated  = 0;
@@ -266,7 +270,7 @@ final class VaultMigrateFieldCommand extends Command
 
         foreach (array_chunk($records, $batchSize) as $batch) {
             foreach ($batch as $record) {
-                ['stored' => $stored, 'error' => $error] = $this->migrateRecord($record, $table, $field, $uidField);
+                ['stored' => $stored, 'error' => $error] = $this->migrateRecord($record, $table, $field, $uidField, $force);
                 if ($stored) {
                     ++$migrated;
                 } else {
@@ -301,6 +305,7 @@ final class VaultMigrateFieldCommand extends Command
         string $table,
         string $field,
         string $uidField,
+        bool $force,
     ): array {
         $uid   = $record[$uidField];
         $value = $record[$field];
@@ -314,6 +319,13 @@ final class VaultMigrateFieldCommand extends Command
         $identifier = IdentifierValidator::generateUuid();
 
         try {
+            // --force re-migrates values that only look like identifiers.
+            // One that names a secret is a working reference: storing it
+            // would replace the reference with a secret holding it.
+            if ($force && IdentifierValidator::looksLikeVaultIdentifier($valueStr) && $this->namesExistingSecret($valueStr)) {
+                return ['stored' => false, 'error' => sprintf('UID %s: the field holds the identifier of existing secret %s, left unchanged', $uid, $valueStr)];
+            }
+
             // The record link names the `uid` column, which orphan cleanup
             // looks the record up by; a value from another --uid-field column
             // would point it at the wrong record, so such a secret gets no
@@ -332,6 +344,24 @@ final class VaultMigrateFieldCommand extends Command
         }
 
         return ['stored' => true, 'error' => $this->writeIdentifierAfterStore($table, $field, $uidField, $uid, $valueStr, $identifier)];
+    }
+
+    /**
+     * Does a secret, a disabled one included, hold this identifier? The
+     * lookup is the one store() classifies a write by. A secret the user may
+     * not read exists too.
+     */
+    private function namesExistingSecret(string $identifier): bool
+    {
+        try {
+            $this->vaultService->getMetadata($identifier);
+
+            return true;
+        } catch (SecretNotFoundException) {
+            return false;
+        } catch (AccessDeniedException) {
+            return true;
+        }
     }
 
     /**

@@ -18,9 +18,12 @@ use Doctrine\DBAL\Types\Type;
 use Doctrine\DBAL\Types\Types;
 use Netresearch\NrVault\Command\VaultMigrateFieldCommand;
 use Netresearch\NrVault\Domain\Dto\SecretRecordLink;
+use Netresearch\NrVault\Exception\AccessDeniedException;
+use Netresearch\NrVault\Exception\SecretNotFoundException;
 use Netresearch\NrVault\Exception\VaultException;
 use Netresearch\NrVault\Hook\RecordLinkFactoryInterface;
 use Netresearch\NrVault\Service\VaultServiceInterface;
+use Netresearch\NrVault\Tests\Unit\Fixtures\SecretFixtureBuilder;
 use Netresearch\NrVault\Tests\Unit\TestCase;
 use Netresearch\NrVault\Utility\IdentifierValidator;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -526,9 +529,13 @@ final class VaultMigrateFieldCommandTest extends TestCase
 
         // With --force, records with UUID v7 values should also be returned
         $this->mockQueryReturnsRecords([
-            ['uid' => 1, 'api_key' => '01234567-89ab-7cde-f012-3456789abcde'],
+            ['uid' => 1, 'api_key' => '01937b6e-4b6c-7abc-8def-0123456789ab'],
         ]);
 
+        // The value only looks like an identifier: no secret has it.
+        $vaultService
+            ->method('getMetadata')
+            ->willThrowException(SecretNotFoundException::forIdentifier('01937b6e-4b6c-7abc-8def-0123456789ab'));
         $vaultService
             ->expects(self::once())
             ->method('store');
@@ -542,6 +549,56 @@ final class VaultMigrateFieldCommandTest extends TestCase
 
         self::assertSame(0, $exitCode);
         self::assertStringContainsString(self::MSG_SUCCESSFULLY_MIGRATED, $this->commandTester->getDisplay());
+    }
+
+    /**
+     * --force re-migrates values that only look like identifiers. A value
+     * that names an existing secret, a disabled one or one the user may not
+     * read included, is a working reference: replacing it would store the
+     * identifier as a new secret and break the record. That row fails, names
+     * the identifier, and nothing is stored or written.
+     *
+     * @return iterable<string, array{0: callable(VaultServiceInterface&MockObject, string): void}>
+     */
+    public static function existingSecretProvider(): iterable
+    {
+        yield 'enabled secret' => [static function (VaultServiceInterface&MockObject $vault, string $id): void {
+            $vault->method('getMetadata')->willReturn(SecretFixtureBuilder::create($id)->buildDetails());
+        }];
+        yield 'disabled secret' => [static function (VaultServiceInterface&MockObject $vault, string $id): void {
+            $vault->method('getMetadata')->willReturn(SecretFixtureBuilder::create($id)->asDisabled()->buildDetails());
+        }];
+        yield 'secret the user may not read' => [static function (VaultServiceInterface&MockObject $vault, string $id): void {
+            $vault->method('getMetadata')->willThrowException(AccessDeniedException::forIdentifier($id, 'insufficient permissions'));
+        }];
+    }
+
+    /**
+     * @param callable(VaultServiceInterface&MockObject, string): void $existing
+     */
+    #[Test]
+    #[DataProvider('existingSecretProvider')]
+    public function forceRefusesAValueThatNamesAnExistingSecret(callable $existing): void
+    {
+        $identifier   = '01937b6e-4b6c-7abc-8def-0123456789ab';
+        $vaultService = $this->useStrictVaultServiceMock();
+        $this->mockTableAndFieldExist('api_key');
+        $this->mockQueryReturnsRecords([['uid' => 1, 'api_key' => $identifier]]);
+        $existing($vaultService, $identifier);
+        $vaultService->expects(self::never())->method('store');
+
+        $this->commandTester->setInputs(['yes']);
+        $exitCode = $this->commandTester->execute([
+            'table'   => 'tx_myext_settings',
+            'field'   => 'api_key',
+            '--force' => true,
+        ]);
+
+        self::assertSame(1, $exitCode);
+        self::assertSame([], $this->writtenColumns->getArrayCopy(), 'The field stays unchanged');
+        $display = preg_replace(self::WHITESPACE_RUN, ' ', $this->commandTester->getDisplay());
+        self::assertIsString($display);
+        self::assertStringContainsString('UID 1: the field holds the identifier of existing secret ' . $identifier . ', left unchanged', $display);
     }
 
     #[Test]

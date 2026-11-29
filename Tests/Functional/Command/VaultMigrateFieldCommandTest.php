@@ -82,6 +82,34 @@ final class VaultMigrateFieldCommandTest extends AbstractVaultFunctionalTestCase
     }
 
     /**
+     * --force must not replace a working reference: a field that holds the
+     * identifier of an existing secret stays as it is, and so does the
+     * secret.
+     */
+    #[Test]
+    public function forceLeavesAFieldThatReferencesAnExistingSecret(): void
+    {
+        $this->createFixtureTable();
+        $vaultService = $this->get(VaultServiceInterface::class);
+        $identifier   = IdentifierValidator::generateUuid();
+        $vaultService->store($identifier, 'existing-secret-value');
+        $connection = $this->get(ConnectionPool::class)->getConnectionForTable(self::FIXTURE_TABLE);
+        $connection->insert(self::FIXTURE_TABLE, ['uid' => 1, self::FIXTURE_COLUMN => $identifier]);
+
+        $tester = new CommandTester($this->get(VaultMigrateFieldCommand::class));
+        $tester->setInputs(['yes']);
+
+        $exitCode = $tester->execute(['table' => self::FIXTURE_TABLE, 'field' => self::FIXTURE_COLUMN, '--force' => true]);
+
+        self::assertSame(1, $exitCode, $tester->getDisplay());
+        self::assertSame($identifier, $connection->select([self::FIXTURE_COLUMN], self::FIXTURE_TABLE, ['uid' => 1])->fetchOne());
+        self::assertSame('existing-secret-value', $vaultService->retrieve($identifier));
+        self::assertCount(1, $vaultService->list(), 'No secret was added');
+        self::assertStringContainsString('existing secret ' . $identifier, (string) preg_replace('/\s+/', ' ', $tester->getDisplay()));
+        $vaultService->delete($identifier, 'test cleanup');
+    }
+
+    /**
      * The write names the value that was read. An edit made between the read
      * and the write, here by the record link lookup that runs in between,
      * survives; the row is reported and the run fails.

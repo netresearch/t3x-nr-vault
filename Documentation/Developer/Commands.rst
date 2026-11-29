@@ -1162,11 +1162,12 @@ Options
    Additional WHERE clause to filter records (e.g., ``pid=1``).
 
 --force, -f
-   Migrate even if field already contains vault identifiers. Such a value is
-   taken as plaintext: it is stored as a new secret and replaced by that
-   secret's identifier, so a field that referenced a secret then references a
-   secret holding the old identifier. Use it only for plaintext values that
-   happen to look like identifiers.
+   Also migrate values that look like vault identifiers (UUID v7) but name no
+   secret, i.e. plaintext that happens to have that shape. A value that names
+   an existing secret, a disabled one or one you may not read included, is a
+   working reference: its row is reported as ``UID <uid>: the field holds the
+   identifier of existing secret <identifier>, left unchanged``, the field and
+   the secret stay as they are, and the command exits with 1.
 
 --clear-source
    Deprecated, has no effect. It used to empty the field after the store; the
