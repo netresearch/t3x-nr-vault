@@ -34,8 +34,10 @@ use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 use ReflectionClass;
 use RuntimeException;
+use stdClass;
 use Stringable;
 use Throwable;
+use TYPO3\CMS\Core\Authentication\BackendUserAuthentication;
 use TYPO3\CMS\Core\Configuration\FlexForm\FlexFormTools;
 use TYPO3\CMS\Core\Database\Connection;
 use TYPO3\CMS\Core\Database\ConnectionPool;
@@ -62,6 +64,12 @@ final class DataHandlerHookTest extends TestCase
 
     private const THIRD_UUID = '01937b6e-4b6c-7abc-8def-0123456789ad';
 
+    /** A workspace version row of tx_test:7 that holds EXISTING_UUID. */
+    private const VERSION_ROW = ['uid' => 7, 't3ver_wsid' => 1, 'api_key' => self::EXISTING_UUID];
+
+    /** The live row tx_test:7. */
+    private const LIVE_ROW = ['uid' => 7, 't3ver_wsid' => 0, 'api_key' => self::EXISTING_UUID];
+
     private const RETRIEVE_FAILED = 'Retrieve failed';
 
     private const TEST_TITLE = 'Test Title';
@@ -84,9 +92,17 @@ final class DataHandlerHookTest extends TestCase
 
     private LoggerInterface&MockObject $failureLogger;
 
+    /** @var array{BE_USER: mixed, TCA: mixed} */
+    private array $savedGlobals;
+
     protected function setUp(): void
     {
         parent::setUp();
+
+        $this->savedGlobals = [
+            'BE_USER' => $GLOBALS['BE_USER'] ?? null,
+            'TCA'     => $GLOBALS['TCA'] ?? null,
+        ];
 
         $this->connectionPool      = $this->createMock(ConnectionPool::class);
         $this->tcaSchemaFactory    = $this->createMock(TcaSchemaFactory::class);
@@ -101,6 +117,19 @@ final class DataHandlerHookTest extends TestCase
         $this->failureLogger = $this->createMock(LoggerInterface::class);
 
         $this->subject = $this->hookWith(new RecordLinkFactory($this->connectionPool, $this->tcaSchemaFactory));
+    }
+
+    protected function tearDown(): void
+    {
+        foreach ($this->savedGlobals as $name => $value) {
+            if ($value === null) {
+                unset($GLOBALS[$name]);
+            } else {
+                $GLOBALS[$name] = $value;
+            }
+        }
+
+        parent::tearDown();
     }
 
     #[Test]
@@ -843,6 +872,295 @@ final class DataHandlerHookTest extends TestCase
         $this->vaultService->expects(self::never())->method('delete');
 
         $this->subject->processCmdmap_preProcess('delete', 'tx_test', 42, null, $this->dataHandler, false);
+    }
+
+    /**
+     * A discarded version's secret is deleted once no row holds it any more,
+     * the version row included (#565).
+     */
+    #[Test]
+    public function aDiscardedVersionsSecretNoRowHoldsIsDeleted(): void
+    {
+        $this->mockDiscard(holders: 0);
+        $this->vaultService->expects(self::once())->method('delete')->with(self::EXISTING_UUID, 'Workspace version discarded');
+
+        $this->discardInCommand(self::VERSION_ROW);
+    }
+
+    /**
+     * The live record, or the version itself after a refused discard, still
+     * holds the identifier: the secret stays.
+     */
+    #[Test]
+    public function aDiscardedVersionsSecretARowStillHoldsIsKept(): void
+    {
+        $this->mockDiscard(holders: 1);
+        $this->vaultService->expects(self::never())->method('delete');
+
+        $this->discardInCommand(self::VERSION_ROW);
+    }
+
+    /**
+     * A holder count that is not a number proves nothing: the secret stays.
+     */
+    #[Test]
+    public function aDiscardedVersionsSecretIsKeptWhenTheHolderCountIsUnreadable(): void
+    {
+        $this->mockDiscard(holders: false);
+        $this->vaultService->expects(self::never())->method('delete');
+
+        $this->discardInCommand(self::VERSION_ROW);
+    }
+
+    /**
+     * Core passes the live row when asked to discard by a live uid and then
+     * discards the version in the workspace of the DataHandler's own user,
+     * not of $GLOBALS['BE_USER']: the hook looks the version up the same way.
+     */
+    #[Test]
+    public function aDiscardByLiveUidLooksUpTheVersionInTheDataHandlersWorkspace(): void
+    {
+        $this->mockDiscard(holders: 0, version: ['uid' => 8, 't3ver_wsid' => 1, 'api_key' => self::SECOND_UUID]);
+        $GLOBALS['BE_USER'] = $this->backendUserIn(0);
+        $this->vaultService->expects(self::once())->method('delete')->with(self::SECOND_UUID, self::anything());
+
+        $this->discardInCommand(self::LIVE_ROW, workspace: 1);
+    }
+
+    #[Test]
+    public function aDiscardOfALiveRowWithoutAWorkspaceVersionCollectsNothing(): void
+    {
+        $this->mockDiscard(holders: 0);
+        $this->vaultService->expects(self::never())->method('delete');
+
+        $this->discardInCommand(self::LIVE_ROW, workspace: 1);
+    }
+
+    #[Test]
+    public function aDiscardOfALiveRowInTheLiveWorkspaceCollectsNothing(): void
+    {
+        $this->mockDiscard(holders: 0, version: ['uid' => 8, 't3ver_wsid' => 1, 'api_key' => self::SECOND_UUID]);
+        $GLOBALS['BE_USER'] = $this->backendUserIn(1);
+        $this->vaultService->expects(self::never())->method('delete');
+
+        $this->discardInCommand(self::LIVE_ROW, workspace: 0);
+    }
+
+    /**
+     * Core calls the discard hook before it checks that the table supports
+     * workspaces. A table without `versioningWS` has no t3ver_* columns, so
+     * the hook must not query them.
+     */
+    #[Test]
+    public function aDiscardOnATableWithoutWorkspaceSupportQueriesNothing(): void
+    {
+        $this->mockDiscard(holders: 0);
+        unset($GLOBALS['TCA']['tx_test']['ctrl']['versioningWS']);
+        $GLOBALS['BE_USER'] = $this->backendUserIn(1);
+        $this->connectionPool->expects(self::never())->method('getQueryBuilderForTable');
+        $this->vaultService->expects(self::never())->method('delete');
+
+        $this->discardInCommand(self::LIVE_ROW, workspace: 1);
+    }
+
+    /**
+     * A discard outside a DataHandler command (a direct deleteAction() call)
+     * is not collected, so a later command does not delete its secret.
+     */
+    #[Test]
+    public function aDiscardOutsideACommandIsNotSettledByALaterCommand(): void
+    {
+        $this->mockDiscard(holders: 0);
+        $this->vaultService->expects(self::never())->method('delete');
+
+        $this->subject->processCmdmap_discardAction('tx_test', 7, self::VERSION_ROW);
+        $this->subject->processCmdmap_preProcess('version', 'tx_test', 9, ['action' => 'clearWSID'], $this->dataHandler, false);
+        $this->subject->processCmdmap_postProcess('version', 'tx_test', 9, ['action' => 'clearWSID'], $this->dataHandler, false);
+    }
+
+    /**
+     * A nested DataHandler that finishes its own command must not settle the
+     * outer command's discard before core is done with it.
+     */
+    #[Test]
+    public function aNestedDataHandlerDoesNotSettleTheOuterDiscard(): void
+    {
+        $this->mockDiscard(holders: 0);
+        $deletes        = new stdClass();
+        $deletes->count = 0;
+        $this->vaultService->method('delete')->willReturnCallback(static function () use ($deletes): void {
+            ++$deletes->count;
+        });
+        $this->dataHandler->BE_USER = $this->backendUserIn(1);
+        $nested                     = $this->createMock(DataHandler::class);
+        $nested->BE_USER            = $this->backendUserIn(1);
+
+        $this->subject->processCmdmap_preProcess('version', 'tx_test', 7, ['action' => 'clearWSID'], $this->dataHandler, false);
+        $this->subject->processCmdmap_discardAction('tx_test', 7, self::VERSION_ROW);
+        $this->subject->processCmdmap_preProcess('move', 'tx_test', 3, 1, $nested, false);
+        $this->subject->processCmdmap_postProcess('move', 'tx_test', 3, 1, $nested, false);
+
+        self::assertSame(0, $deletes->count, 'The nested command must leave the outer discard alone');
+
+        $this->subject->processCmdmap_postProcess('version', 'tx_test', 7, ['action' => 'clearWSID'], $this->dataHandler, false);
+
+        self::assertSame(1, $deletes->count, 'The outer command settles its own discard');
+    }
+
+    /**
+     * A delete that fails is reported and logged on the DataHandler.
+     */
+    #[Test]
+    public function aFailedDeleteOfADiscardedVersionsSecretIsReported(): void
+    {
+        $this->mockDiscard(holders: 0);
+        $this->vaultService->method('delete')->willThrowException(new RuntimeException('vault down', 1795000301));
+        $this->failureLogger->expects(self::once())->method('error');
+        $this->dataHandler->expects(self::once())->method('log')
+            ->with('tx_test', 7, 3, null, 1, self::stringContains('Vault secret of field "api_key" could not be deleted'));
+
+        $this->discardInCommand(self::VERSION_ROW);
+    }
+
+    /**
+     * A holder lookup that fails proves nothing: the secret is kept, and the
+     * log says it was kept, not that a delete failed.
+     */
+    #[Test]
+    public function aFailedHolderLookupKeepsTheSecretAndSaysSo(): void
+    {
+        $this->mockDiscard(holders: 0);
+        $queryBuilder = $this->createMock(QueryBuilder::class);
+        $queryBuilder->method('count')->willReturnSelf();
+        $queryBuilder->method('from')->willReturnSelf();
+        $queryBuilder->method('where')->willReturnSelf();
+        $queryBuilder->method('executeQuery')->willThrowException(new RuntimeException('connection lost', 1795100401));
+        $connectionPool = $this->createMock(ConnectionPool::class);
+        $connectionPool->method('getQueryBuilderForTable')->willReturn($queryBuilder);
+        $this->connectionPool = $connectionPool;
+        $this->subject        = $this->hookWith(new RecordLinkFactory($this->connectionPool, $this->tcaSchemaFactory));
+
+        $this->vaultService->expects(self::never())->method('delete');
+        $this->dataHandler->expects(self::once())->method('log')
+            ->with('tx_test', 7, 3, null, 1, self::stringContains('Vault secret of field "api_key" kept, its holders could not be checked'));
+
+        $this->discardInCommand(self::VERSION_ROW);
+    }
+
+    /**
+     * A command that threw never reached processCmdmap_postProcess(), and
+     * core calls no hook to say so. When the same DataHandler starts its next
+     * command map, the left-over candidate must not be settled by that map's
+     * first command.
+     */
+    #[Test]
+    public function aCommandThatThrewLeavesNoCandidateForTheNextCommandMap(): void
+    {
+        $this->mockDiscard(holders: 0);
+        $this->dataHandler->BE_USER = $this->backendUserIn(1);
+        $this->vaultService->expects(self::never())->method('delete');
+
+        $this->subject->processCmdmap_beforeStart($this->dataHandler);
+        $this->subject->processCmdmap_preProcess('version', 'tx_test', 7, ['action' => 'clearWSID'], $this->dataHandler, false);
+        $this->subject->processCmdmap_discardAction('tx_test', 7, self::VERSION_ROW);
+        // The command throws here: no postProcess, no afterFinish.
+
+        $this->subject->processCmdmap_beforeStart($this->dataHandler);
+        $this->subject->processCmdmap_preProcess('version', 'tx_test', 9, ['action' => 'clearWSID'], $this->dataHandler, false);
+        $this->subject->processCmdmap_postProcess('version', 'tx_test', 9, ['action' => 'clearWSID'], $this->dataHandler, false);
+    }
+
+    /**
+     * A discard outside any command map, after a command that threw, must
+     * not be collected for the DataHandler that threw: its next command would
+     * settle it.
+     */
+    #[Test]
+    public function aDiscardOutsideACommandAfterOneThrewIsNotCollected(): void
+    {
+        $this->mockDiscard(holders: 0);
+        $this->dataHandler->BE_USER = $this->backendUserIn(1);
+        $this->vaultService->expects(self::never())->method('delete');
+
+        $this->subject->processCmdmap_beforeStart($this->dataHandler);
+        $this->subject->processCmdmap_preProcess('version', 'tx_test', 7, ['action' => 'clearWSID'], $this->dataHandler, false);
+        // The command throws here: no postProcess, no afterFinish.
+
+        $this->subject->processCmdmap_beforeStart($this->dataHandler);
+        $this->subject->processCmdmap_discardAction('tx_test', 7, self::VERSION_ROW);
+        $this->subject->processCmdmap_preProcess('version', 'tx_test', 9, ['action' => 'clearWSID'], $this->dataHandler, false);
+        $this->subject->processCmdmap_postProcess('version', 'tx_test', 9, ['action' => 'clearWSID'], $this->dataHandler, false);
+    }
+
+    /**
+     * A copy that threw before postProcess leaves its duplication context
+     * armed. The DataHandler's next command map must not treat an ordinary
+     * write as a duplication pass, which would discard the submitted value.
+     */
+    #[Test]
+    public function aCopyThatThrewLeavesNoDuplicationContextForTheNextCommandMap(): void
+    {
+        $this->mockTcaSchemaForTable('tx_test', [
+            'api_key' => ['type' => 'input', 'renderType' => 'vaultSecret'],
+        ]);
+        $this->dataHandler->dontProcessTransformations = true;
+
+        $this->subject->processCmdmap_beforeStart($this->dataHandler);
+        $this->subject->processCmdmap_preProcess('copy', 'tx_test', 42, null, $this->dataHandler, false);
+        // The copy throws here: no postProcess, no afterFinish.
+
+        $this->subject->processCmdmap_beforeStart($this->dataHandler);
+
+        $fieldArray = ['api_key' => 'a-submitted-secret'];
+        $this->subject->processDatamap_preProcessFieldArray($fieldArray, 'tx_test', 'NEW1', $this->dataHandler);
+
+        self::assertIsString($fieldArray['api_key']);
+        self::assertMatchesRegularExpression(self::UUID_PATTERN, $fieldArray['api_key'], 'The value becomes a new secret, not a discarded duplicate');
+    }
+
+    /**
+     * Logging a failure that throws (the DataHandler log here; the reporter
+     * guards its own logger) must not stop the settle step: the next
+     * candidate is still deleted.
+     */
+    #[Test]
+    public function aFailingFailureLogDoesNotStopTheRemainingCandidates(): void
+    {
+        $this->mockDiscard(holders: 0);
+        $this->dataHandler->BE_USER = $this->backendUserIn(1);
+        $this->dataHandler->method('log')->willThrowException(new RuntimeException('log down', 1795100501));
+        $deleted              = new stdClass();
+        $deleted->identifiers = [];
+        $this->vaultService->method('delete')->willReturnCallback(
+            static function (string $identifier) use ($deleted): void {
+                if ($identifier === self::EXISTING_UUID) {
+                    throw new VaultException('vault down', 1795100502);
+                }
+
+                $deleted->identifiers[] = $identifier;
+            },
+        );
+
+        $this->subject->processCmdmap_preProcess('version', 'tx_test', 7, ['action' => 'clearWSID'], $this->dataHandler, false);
+        $this->subject->processCmdmap_discardAction('tx_test', 7, self::VERSION_ROW);
+        $this->subject->processCmdmap_discardAction('tx_test', 8, ['uid' => 8, 't3ver_wsid' => 1, 'api_key' => self::SECOND_UUID]);
+        $this->subject->processCmdmap_postProcess('version', 'tx_test', 7, ['action' => 'clearWSID'], $this->dataHandler, false);
+
+        self::assertSame([self::SECOND_UUID], $deleted->identifiers);
+    }
+
+    /**
+     * A secret that is already gone is not an error.
+     */
+    #[Test]
+    public function aDiscardedVersionsSecretThatIsAlreadyGoneIsNoError(): void
+    {
+        $this->mockDiscard(holders: 0);
+        $this->vaultService->method('delete')->willThrowException(SecretNotFoundException::forIdentifier(self::EXISTING_UUID));
+        $this->failureLogger->expects(self::never())->method('error');
+        $this->dataHandler->expects(self::never())->method('log');
+
+        $this->discardInCommand(self::VERSION_ROW);
     }
 
     #[Test]
@@ -2456,5 +2774,58 @@ final class DataHandlerHookTest extends TestCase
             ),
             $recordLinkFactory,
         );
+    }
+
+    /**
+     * A workspace-aware tx_test with a vault field, the holder count a lookup
+     * of the identifier returns, and the workspace version a live-uid lookup
+     * returns.
+     *
+     * @param array<string, mixed>|null $version
+     */
+    private function mockDiscard(int|false $holders, ?array $version = null): void
+    {
+        $this->mockTcaSchemaForTable('tx_test', [
+            'api_key' => ['type' => 'input', 'renderType' => 'vaultSecret'],
+        ]);
+        $GLOBALS['TCA']['tx_test']['ctrl']['versioningWS'] = true;
+
+        $result = $this->createMock(Result::class);
+        $result->method('fetchOne')->willReturn($holders);
+        $result->method('fetchAssociative')->willReturn($version ?? false);
+
+        $queryBuilder = $this->createMock(QueryBuilder::class);
+        $queryBuilder->method('count')->willReturnSelf();
+        $queryBuilder->method('select')->willReturnSelf();
+        $queryBuilder->method('from')->willReturnSelf();
+        $queryBuilder->method('where')->willReturnSelf();
+        $queryBuilder->method('andWhere')->willReturnSelf();
+        $queryBuilder->method('executeQuery')->willReturn($result);
+
+        $this->connectionPool->method('getQueryBuilderForTable')->willReturn($queryBuilder);
+    }
+
+    /**
+     * Discard tx_test:7 inside a 'version' command of the DataHandler, whose
+     * user works in $workspace.
+     *
+     * @param array<string, mixed> $record
+     */
+    private function discardInCommand(array $record, int $workspace = 1): void
+    {
+        $this->dataHandler->BE_USER = $this->backendUserIn($workspace);
+        $command                    = ['action' => 'clearWSID'];
+
+        $this->subject->processCmdmap_preProcess('version', 'tx_test', 7, $command, $this->dataHandler, false);
+        $this->subject->processCmdmap_discardAction('tx_test', 7, $record);
+        $this->subject->processCmdmap_postProcess('version', 'tx_test', 7, $command, $this->dataHandler, false);
+    }
+
+    private function backendUserIn(int $workspace): BackendUserAuthentication&MockObject
+    {
+        $backendUser            = $this->createMock(BackendUserAuthentication::class);
+        $backendUser->workspace = $workspace;
+
+        return $backendUser;
     }
 }

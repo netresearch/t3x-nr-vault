@@ -25,9 +25,16 @@ use TYPO3\CMS\Core\Database\Connection;
 use TYPO3\CMS\Core\Database\ConnectionPool;
 use TYPO3\CMS\Core\DataHandling\DataHandler;
 
+use function array_filter;
+use function array_key_last;
+use function array_splice;
+use function array_values;
+use function count;
 use function in_array;
 use function is_array;
+use function is_numeric;
 use function is_string;
+use function spl_object_id;
 use function sprintf;
 
 /**
@@ -102,6 +109,25 @@ final class DataHandlerHook
      * @var array<string, array<int, true>>
      */
     private array $deniedDeletions = [];
+
+    /**
+     * The DataHandlers whose command is in flight, innermost last. Core calls
+     * processCmdmap_discardAction() without the DataHandler, so the hook takes
+     * it, and the workspace it discards in, from here.
+     *
+     * @var list<DataHandler>
+     */
+    private array $commandHandlers = [];
+
+    /**
+     * Vault fields of workspace versions a discard was asked for, collected in
+     * processCmdmap_discardAction() and settled in processCmdmap_postProcess()
+     * of the same DataHandler, once core has decided whether it removed the
+     * version.
+     *
+     * @var array<int, array<string, array<int, array<string, string>>>> spl_object_id() of the DataHandler => table => version uid => field => identifier
+     */
+    private array $discardedVersionSecrets = [];
 
     public function __construct(
         private readonly ConnectionPool $connectionPool,
@@ -303,6 +329,8 @@ final class DataHandlerHook
         DataHandler $dataHandler,
         bool|array $pasteUpdate,
     ): void {
+        $this->commandHandlers[] = $dataHandler;
+
         if (in_array($command, self::DUPLICATION_COMMANDS, true)) {
             $handlerId                             = spl_object_id($dataHandler);
             $this->duplicationCommands[$handlerId] = ($this->duplicationCommands[$handlerId] ?? 0) + 1;
@@ -443,6 +471,66 @@ final class DataHandlerHook
     }
 
     /**
+     * Called for every record core is asked to discard from a workspace.
+     *
+     * Core calls this hook before its own checks (workspace support, edit and
+     * delete access), with the live row when it is asked to discard by a live
+     * uid; it then discards that row's version in the DataHandler user's
+     * workspace without calling the hook again, so the version is looked up
+     * here. Nothing is deleted here: the vault fields of a version row are
+     * only collected, and processCmdmap_postProcess() of the same DataHandler
+     * deletes a secret once no row of the table holds the identifier any more,
+     * the version row included. A version that shares the live record's
+     * secret therefore leaves it alone, and so does a discard core refused.
+     *
+     * A discard while no DataHandler command map is being processed is not
+     * collected: no processCmdmap_postProcess() would settle it, and its
+     * secret stays. Core's `cleanup:versions` command calls deleteAction()
+     * this way. A deleteAction() inside a command, as version_swap makes, is
+     * collected.
+     *
+     * @param array<string, mixed> $record
+     */
+    public function processCmdmap_discardAction(// NOSONAR: TYPO3 DataHandler hook method name (fixed API contract)
+        string $table,
+        int $uid,
+        array $record,
+    ): void {
+        $vaultFields = $this->getVaultFieldNames($table);
+        if ($vaultFields === [] || !$this->isWorkspaceAware($table)) {
+            return;
+        }
+
+        $dataHandler = $this->commandHandlers[array_key_last($this->commandHandlers) ?? -1] ?? null;
+        if ($dataHandler === null) {
+            return;
+        }
+
+        $workspace = $record['t3ver_wsid'] ?? 0;
+        if (!is_numeric($workspace) || (int) $workspace <= 0) {
+            // The live row: core discards the version of the DataHandler
+            // user's workspace, which it looks up after this hook. Look it up
+            // the same way; without a workspace there is nothing to discard.
+            $record = $this->workspaceVersionOf($table, $uid, $this->workspaceOf($dataHandler));
+            if ($record === null) {
+                return;
+            }
+        }
+
+        $versionUid = $record['uid'] ?? null;
+        if (!is_numeric($versionUid)) {
+            return;
+        }
+
+        foreach ($vaultFields as $fieldName) {
+            $identifier = $record[$fieldName] ?? '';
+            if (is_string($identifier) && $identifier !== '') {
+                $this->discardedVersionSecrets[spl_object_id($dataHandler)][$table][(int) $versionUid][$fieldName] = $identifier;
+            }
+        }
+    }
+
+    /**
      * Cancels a record delete whose vault-secret cleanup failed in
      * processCmdmap_preProcess(). Setting $commandIsProcessed = true makes
      * core skip its own deleteAction() (DataHandler runs this hook before the
@@ -495,11 +583,16 @@ final class DataHandlerHook
         DataHandler $dataHandler,
         bool|array $pasteUpdate,
     ): void {
-        if (!in_array($command, self::DUPLICATION_COMMANDS, true)) {
-            return;
-        }
+        $this->endCommand($dataHandler);
+        $isDuplication = in_array($command, self::DUPLICATION_COMMANDS, true);
 
         try {
+            $this->deleteSecretsOfDiscardedVersions($dataHandler);
+
+            if (!$isDuplication) {
+                return;
+            }
+
             /** @phpstan-ignore property.internal */
             foreach ($dataHandler->copyMappingArray as $duplicatedTable => $idMap) {
                 if (!is_string($duplicatedTable) || !is_array($idMap)) {
@@ -534,8 +627,204 @@ final class DataHandlerHook
         } finally {
             // Leaving the context set would make the datamap pass discard a
             // scalar vault value of a later, unrelated write in this request.
-            $this->endDuplicationCommand($dataHandler);
+            if ($isDuplication) {
+                $this->endDuplicationCommand($dataHandler);
+            }
         }
+    }
+
+    /**
+     * Called when a DataHandler starts a command map. A DataHandler is never
+     * nested in itself, so an entry it still has on the stack, and its
+     * candidates, are left over from a command that threw before
+     * processCmdmap_postProcess(); core has no try/finally to report that.
+     * They are dropped here, and the secrets they name are kept. A copy or
+     * localize that threw also leaves its duplication context armed, which
+     * would make the datamap pass discard a later scalar vault value; it is
+     * dropped too.
+     */
+    public function processCmdmap_beforeStart(DataHandler $dataHandler): void // NOSONAR: TYPO3 DataHandler hook method name (fixed API contract)
+    {
+        $handlerId             = spl_object_id($dataHandler);
+        $this->commandHandlers = array_values(array_filter(
+            $this->commandHandlers,
+            static fn (DataHandler $handler): bool => $handler !== $dataHandler,
+        ));
+        unset($this->discardedVersionSecrets[$handlerId], $this->duplicationCommands[$handlerId]);
+    }
+
+    /**
+     * The version of a live record in a workspace, or null in the live
+     * workspace or when there is none.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function workspaceVersionOf(string $table, int $liveUid, int $workspace): ?array
+    {
+        if ($workspace <= 0) {
+            return null;
+        }
+
+        $queryBuilder = $this->connectionPool->getQueryBuilderForTable($table);
+        $queryBuilder->getRestrictions()->removeAll();
+
+        $row = $queryBuilder
+            ->select('*')
+            ->from($table)
+            ->where(
+                $queryBuilder->expr()->eq('t3ver_oid', $queryBuilder->createNamedParameter($liveUid, Connection::PARAM_INT)),
+                $queryBuilder->expr()->eq('t3ver_wsid', $queryBuilder->createNamedParameter($workspace, Connection::PARAM_INT)),
+            )
+            ->executeQuery()
+            ->fetchAssociative();
+
+        return is_array($row) ? $row : null;
+    }
+
+    /**
+     * The workspace the DataHandler's user works in right now. Core switches
+     * it while it discards the versions of a deleted live record, so it is
+     * read when the discard happens, not when the command starts.
+     */
+    private function workspaceOf(DataHandler $dataHandler): int
+    {
+        /** @phpstan-ignore isset.initializedProperty */
+        return isset($dataHandler->BE_USER) ? $dataHandler->BE_USER->workspace : 0;
+    }
+
+    /**
+     * Only a table with `ctrl.versioningWS` has versions and the t3ver_*
+     * columns; core calls the discard hook for any table.
+     */
+    private function isWorkspaceAware(string $table): bool
+    {
+        /** @var array<string, array{ctrl?: array{versioningWS?: mixed}}> $tca */
+        $tca = $GLOBALS['TCA'] ?? [];
+
+        return (bool) ($tca[$table]['ctrl']['versioningWS'] ?? false);
+    }
+
+    /**
+     * Forget the innermost command of this DataHandler.
+     */
+    private function endCommand(DataHandler $dataHandler): void
+    {
+        for ($i = count($this->commandHandlers) - 1; $i >= 0; --$i) {
+            if ($this->commandHandlers[$i] === $dataHandler) {
+                array_splice($this->commandHandlers, $i, 1);
+
+                return;
+            }
+        }
+    }
+
+    /**
+     * Delete the secrets of discarded workspace versions that nothing else
+     * holds. A version row that still exists (core refused the discard)
+     * holds its identifier itself, so its secret is kept.
+     */
+    private function deleteSecretsOfDiscardedVersions(DataHandler $dataHandler): void
+    {
+        $handlerId  = spl_object_id($dataHandler);
+        $candidates = $this->discardedVersionSecrets[$handlerId] ?? [];
+        unset($this->discardedVersionSecrets[$handlerId]);
+
+        foreach ($candidates as $table => $versions) {
+            foreach ($versions as $versionUid => $fields) {
+                foreach ($fields as $fieldName => $identifier) {
+                    $this->deleteSecretOfDiscardedVersion($dataHandler, $table, $versionUid, $fieldName, $identifier);
+                }
+            }
+        }
+    }
+
+    /**
+     * Delete one discarded version's secret unless a row still holds it. A
+     * failure is reported and logged on the DataHandler.
+     */
+    private function deleteSecretOfDiscardedVersion(
+        DataHandler $dataHandler,
+        string $table,
+        int $versionUid,
+        string $fieldName,
+        string $identifier,
+    ): void {
+        try {
+            if ($this->fieldHoldsIdentifier($table, $fieldName, $identifier)) {
+                return;
+            }
+        } catch (Throwable $e) {
+            // A lookup that fails proves nothing: the secret is kept.
+            $this->logDiscardFailure($dataHandler, $e, $table, $versionUid, $fieldName, $identifier, lookupFailed: true);
+
+            return;
+        }
+
+        try {
+            $this->vaultService->delete($identifier, 'Workspace version discarded');
+        } catch (SecretNotFoundException) {
+            return;
+        } catch (Throwable $e) {
+            $this->logDiscardFailure($dataHandler, $e, $table, $versionUid, $fieldName, $identifier, lookupFailed: false);
+        }
+    }
+
+    private function logDiscardFailure(
+        DataHandler $dataHandler,
+        Throwable $e,
+        string $table,
+        int $versionUid,
+        string $fieldName,
+        string $identifier,
+        bool $lookupFailed,
+    ): void {
+        try {
+            $userMessage = $this->failureReporter->report($e, [
+                'table'      => $table,
+                'field'      => $fieldName,
+                'uid'        => $versionUid,
+                'identifier' => $identifier,
+                'operation'  => $lookupFailed ? 'discard_lookup' : 'discard',
+            ]);
+            $outcome = $lookupFailed ? 'kept, its holders could not be checked' : 'could not be deleted';
+
+            /** @phpstan-ignore method.internal */
+            $dataHandler->log(
+                $table,
+                $versionUid,
+                3,
+                null,
+                1,
+                'Vault secret of field "' . $fieldName . '" ' . $outcome . ': ' . $userMessage,
+            );
+        } catch (Throwable) {
+            // Reporting must not stop the remaining candidates or the
+            // duplication clone step that follows in postProcess.
+        }
+    }
+
+    /**
+     * Does any row of the table, soft-deleted rows and other versions
+     * included, hold the identifier in this field? A soft-deleted row counts:
+     * a cascade (a page, inline children, translations) and the publish of a
+     * delete placeholder discard the versions of a record they only
+     * soft-delete, and that record can come back from the recycler. A record
+     * deleted by its own delete command has lost its secret in
+     * processCmdmap_preProcess() already, unless another row that is not
+     * soft-deleted, such as one of its versions, holds it (#596).
+     */
+    private function fieldHoldsIdentifier(string $table, string $fieldName, string $identifier): bool
+    {
+        $queryBuilder = $this->connectionPool->getQueryBuilderForTable($table);
+        $queryBuilder->getRestrictions()->removeAll();
+        $queryBuilder
+            ->count('uid')
+            ->from($table)
+            ->where($queryBuilder->expr()->eq($fieldName, $queryBuilder->createNamedParameter($identifier)));
+
+        $count = $queryBuilder->executeQuery()->fetchOne();
+
+        return !is_numeric($count) || (int) $count > 0;
     }
 
     /**

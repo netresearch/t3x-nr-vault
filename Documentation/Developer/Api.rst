@@ -585,6 +585,13 @@ use it only with a uid that is already the live one.
 The vault field hooks (TCA and FlexForm fields, record copies) and both
 migration paths write this link themselves. Inside a workspace the hooks link
 the live record, never the uid of a workspace version.
+Discarding a workspace version deletes a secret entered on that version once no row of the table holds the identifier any more, soft-deleted rows included.
+A version that shares the live record's secret therefore leaves it alone.
+A record soft-deleted by a cascade (a page delete, inline children, translations) or by publishing a delete placeholder keeps its secret, so a restore from the recycler finds it.
+A record deleted by its own delete command loses its secret at once, unless one of its workspace versions shares the identifier (see `#596 <https://github.com/netresearch/t3x-nr-vault/issues/596>`__).
+Orphan cleanup removes a kept secret that has a record link once the record is gone; a secret created before the link was introduced has none and stays.
+A discard while no DataHandler command map is being processed keeps the secret; core's ``cleanup:versions`` command is such a caller.
+A ``deleteAction()`` inside a command, as ``version_swap`` makes, is handled.
 
 .. _api-example-retrieving:
 
