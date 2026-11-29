@@ -497,6 +497,21 @@ final class VaultMigrateFieldCommandTest extends TestCase
     }
 
     /**
+     * A `%vault(...)%` reference is left out of the selection, with its
+     * wildcards escaped so only the literal wrapper matches.
+     */
+    #[Test]
+    public function theSelectionLeavesOutVaultReferences(): void
+    {
+        $this->mockTableAndFieldExist('api_key');
+        $this->mockQueryReturnsRecords([]);
+
+        $this->commandTester->execute(['table' => 'tx_myext_settings', 'field' => 'api_key', '--force' => true]);
+
+        self::assertContains('\\%vault(%)\\%', $this->boundParameters->getArrayCopy());
+    }
+
+    /**
      * --clear-source emptied the field after the store. The field holds the
      * identifier now, so the option has no effect any more and says so.
      */

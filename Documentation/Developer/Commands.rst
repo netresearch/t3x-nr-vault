@@ -1097,7 +1097,9 @@ vault:migrate-field
 Migrate existing plaintext database field values to vault storage. Each value
 is stored as a new secret with a UUID v7 identifier, and the identifier
 replaces the value in the field. The write names the value that was read: a
-record edited in between keeps the edit.
+record edited in between keeps the edit. A field that holds a
+``%vault(<identifier>)%`` reference is not migrated, also not with
+``--force``: the reference is no plaintext.
 
 Hidden records and records outside their start and end time are migrated too;
 soft-deleted records are not. The migration module in the backend and its scan
@@ -1116,8 +1118,10 @@ What to do depends on the reason:
    :ref:`vault:delete <command-delete>`.
 
 ``N rows hold this UID``
-   The ``--uid-field`` value is not unique. Each of those rows got its value
-   back. Migrate them with a unique ``--uid-field`` and delete the unused
+   The ``--uid-field`` value is not unique. Each of those rows got the value
+   that was read back; on a case-insensitive collation, a row whose value
+   differed from it only in letter case now holds the read value instead of
+   its own. Migrate them with a unique ``--uid-field`` and delete the unused
    secret.
 
 Any other reason (a database error)

@@ -478,6 +478,16 @@ final class VaultMigrateFieldCommand extends Command
                 $queryBuilder->expr()->isNotNull($field),
             );
 
+        // A %vault(...)% reference is expanded where it is published; it is
+        // no plaintext, and writing an identifier over it would break it.
+        // Never migrated, also not with --force.
+        $queryBuilder->andWhere(
+            $queryBuilder->expr()->notLike(
+                $field,
+                $queryBuilder->createNamedParameter('\\%vault(%)\\%'),
+            ),
+        );
+
         // Skip records that already have vault identifiers (UUIDs) (unless forced)
         if (!$force) {
             // UUID v7 pattern: 8-4-4-4-12 hex chars with version 7 and correct variant

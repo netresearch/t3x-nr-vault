@@ -245,6 +245,41 @@ final class VaultMigrateFieldCommandTest extends AbstractVaultFunctionalTestCase
     }
 
     /**
+     * A table with the soft delete and enable columns of a TCA table, so the
+     * default query restrictions apply to it.
+     */
+    /**
+     * A `%vault(...)%` reference is no plaintext: the frontend expands it.
+     * Writing an identifier over it would break the reference and store its
+     * text as a secret. Such a field is left alone, with and without
+     * --force; a plaintext row beside it is migrated.
+     */
+    #[Test]
+    public function aVaultReferenceIsLeftAlone(): void
+    {
+        $this->createFixtureTable();
+        $connection = $this->get(ConnectionPool::class)->getConnectionForTable(self::FIXTURE_TABLE);
+        $connection->insert(self::FIXTURE_TABLE, ['uid' => 1, self::FIXTURE_COLUMN => '%vault(published_api_key)%']);
+        $connection->insert(self::FIXTURE_TABLE, ['uid' => 2, self::FIXTURE_COLUMN => 'reference-neighbour-plaintext']);
+
+        foreach ([[], ['--force' => true]] as $options) {
+            $tester = new CommandTester($this->get(VaultMigrateFieldCommand::class));
+            $tester->setInputs(['yes']);
+            $tester->execute(['table' => self::FIXTURE_TABLE, 'field' => self::FIXTURE_COLUMN] + $options);
+
+            self::assertSame('%vault(published_api_key)%', $connection->select([self::FIXTURE_COLUMN], self::FIXTURE_TABLE, ['uid' => 1])->fetchOne());
+        }
+
+        $migrated = $connection->select([self::FIXTURE_COLUMN], self::FIXTURE_TABLE, ['uid' => 2])->fetchOne();
+        self::assertIsString($migrated);
+        $vaultService = $this->get(VaultServiceInterface::class);
+        self::assertSame('reference-neighbour-plaintext', $vaultService->retrieve($migrated));
+        foreach ($vaultService->list() as $secret) {
+            $vaultService->delete($secret->identifier, 'test cleanup');
+        }
+    }
+
+    /**
      * The identifiers of the secrets the migration linked to the fixture
      * table, by the uid of their record.
      *
@@ -265,10 +300,6 @@ final class VaultMigrateFieldCommandTest extends AbstractVaultFunctionalTestCase
         return $byUid;
     }
 
-    /**
-     * A table with the soft delete and enable columns of a TCA table, so the
-     * default query restrictions apply to it.
-     */
     private function createFixtureTable(): void
     {
         $schemaManager = $this->get(ConnectionPool::class)
