@@ -942,8 +942,37 @@ final class DataHandlerHook
         string $liveId,
         string $draftId,
     ): void {
+        try {
+            $this->applyPublishRotation($dataHandler, $table, $liveUid, $fieldName, $liveId, $draftId);
+        } catch (Throwable $e) {
+            // One field must not stop the remaining fields or the discard
+            // cleanup that follows in postProcess.
+            $this->logRefusedPublish($dataHandler, $e, $table, $liveUid, $fieldName, $liveId);
+        }
+    }
+
+    private function applyPublishRotation(
+        DataHandler $dataHandler,
+        string $table,
+        int $liveUid,
+        string $fieldName,
+        string $liveId,
+        string $draftId,
+    ): void {
         $connection = $this->connectionPool->getConnectionForTable($table);
         if ($connection->select([$fieldName], $table, ['uid' => $liveUid])->fetchOne() !== $draftId) {
+            return;
+        }
+
+        // A translation follows its default record for a shared field: its
+        // live row keeps the shared identifier, and the draft stays with the
+        // default record's version until that one is published.
+        if (in_array($fieldName, $this->getTranslationSharedFields($table), true)
+            && $this->translationSharedSecretResolver->isTranslation($table, $liveUid)
+        ) {
+            $connection->update($table, [$fieldName => $liveId], ['uid' => $liveUid]);
+            $this->deleteSecretOfDiscardedVersion($dataHandler, $table, $liveUid, $fieldName, $draftId, 'Workspace version published');
+
             return;
         }
 
@@ -971,13 +1000,7 @@ final class DataHandlerHook
             $this->logRefusedPublish($dataHandler, $refusal, $table, $liveUid, $fieldName, $liveId);
         }
 
-        try {
-            $this->vaultService->delete($draftId, 'Workspace version published');
-        } catch (SecretNotFoundException) {
-            // Nothing left to delete.
-        } catch (Throwable $e) {
-            $this->logDiscardFailure($dataHandler, $e, $table, $liveUid, $fieldName, $draftId, lookupFailed: false);
-        }
+        $this->deleteSecretOfDiscardedVersion($dataHandler, $table, $liveUid, $fieldName, $draftId, 'Workspace version published');
     }
 
     private function logRefusedPublish(
@@ -1043,7 +1066,7 @@ final class DataHandlerHook
         string $identifier,
         ?DataHandler $dataHandler,
     ): ?array {
-        $workspace = $dataHandler instanceof DataHandler ? $this->workspaceOf($dataHandler) : 0;
+        $workspace = $dataHandler instanceof DataHandler && !$this->bypassesWorkspace($dataHandler) ? $this->workspaceOf($dataHandler) : 0;
         if ($workspace <= 0 || !is_numeric($id) || !$this->isWorkspaceAware($table)) {
             return null;
         }
@@ -1155,6 +1178,16 @@ final class DataHandlerHook
         $liveUid = is_array($version) && is_numeric($version['t3ver_oid'] ?? null) ? (int) $version['t3ver_oid'] : 0;
 
         return $liveUid > 0 && isset($this->pendingSecrets[$table][$liveUid]) ? $liveUid : $id;
+    }
+
+    /**
+     * TYPO3 13.4's `bypassWorkspaceRestrictions` makes core write the live row
+     * for a user in a workspace; TYPO3 14 removed the property.
+     */
+    private function bypassesWorkspace(DataHandler $dataHandler): bool
+    {
+        return property_exists($dataHandler, 'bypassWorkspaceRestrictions')
+            && $dataHandler->bypassWorkspaceRestrictions === true;
     }
 
     /**
@@ -1753,24 +1786,29 @@ final class DataHandlerHook
         Throwable $error,
         ?DataHandler $dataHandler,
     ): void {
-        $uid         = is_numeric($id) ? (int) $id : 0;
-        $userMessage = $this->failureReporter->report($error, [
-            'table'      => $table,
-            'field'      => $fieldName,
-            'uid'        => $uid,
-            'identifier' => $identifier,
-            'operation'  => 'workspace_holder_lookup',
-        ]);
+        $uid = is_numeric($id) ? (int) $id : 0;
 
-        /** @phpstan-ignore method.internal */
-        $dataHandler?->log(
-            $table,
-            $uid,
-            2,
-            null,
-            1,
-            'Vault error for field "' . $fieldName . '": ' . $userMessage . ' The submitted value was not saved and the stored secret was left unchanged.',
-        );
+        try {
+            $userMessage = $this->failureReporter->report($error, [
+                'table'      => $table,
+                'field'      => $fieldName,
+                'uid'        => $uid,
+                'identifier' => $identifier,
+                'operation'  => 'workspace_holder_lookup',
+            ]);
+
+            /** @phpstan-ignore method.internal */
+            $dataHandler?->log(
+                $table,
+                $uid,
+                2,
+                null,
+                1,
+                'Vault error for field "' . $fieldName . '": ' . $userMessage . ' The submitted value was not saved and the stored secret was left unchanged.',
+            );
+        } catch (Throwable) {
+            // Reporting must not stop the remaining vault fields.
+        }
     }
 
     /**

@@ -11,6 +11,7 @@ namespace Netresearch\NrVault\Tests\Functional\Task;
 
 use Netresearch\NrVault\Audit\AuditLogServiceInterface;
 use Netresearch\NrVault\Hook\DataHandlerHook;
+use Netresearch\NrVault\Service\VaultService;
 use Netresearch\NrVault\Service\VaultServiceInterface;
 use Netresearch\NrVault\Tests\Functional\AbstractVaultFunctionalTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -26,6 +27,7 @@ use TYPO3\TestingFramework\Core\Functional\Framework\DataHandling\ActionService;
  * with the version.
  */
 #[CoversClass(DataHandlerHook::class)]
+#[CoversClass(VaultService::class)]
 final class WorkspacePublishRefusalTest extends AbstractVaultFunctionalTestCase
 {
     private const TABLE = 'tx_nrvaulttest_versioned';
