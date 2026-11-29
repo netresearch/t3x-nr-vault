@@ -48,7 +48,12 @@
     // Do NOT repeat --configuration here — Infection passes its synthesised config
     // itself, and PHPUnit 12+ rejects "Option --configuration cannot be used more
     // than once".
-    "testFrameworkOptions": "--testsuite=Unit",
+    // --use-baseline: Infection runs PHPUnit with a copy of Build/phpunit.xml in
+    // tmpDir, where its `../phpunit-baseline.xml` names no file, and it does not
+    // rewrite that attribute. Every mutant's test run then executed no tests and
+    // counted as killed (#611). PHPUnit resolves the option from the project root
+    // and prefers it over the attribute.
+    "testFrameworkOptions": "--testsuite=Unit --use-baseline=phpunit-baseline.xml",
     "mutators": {
         "@default": true,
         // Disable mutators that don't make sense for this codebase
