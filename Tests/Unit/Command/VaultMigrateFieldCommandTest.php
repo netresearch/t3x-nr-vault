@@ -52,6 +52,10 @@ final class VaultMigrateFieldCommandTest extends TestCase
 {
     private const MSG_SUCCESSFULLY_MIGRATED = 'Successfully migrated';
 
+    private const WHITESPACE_RUN = '/\s+/';
+
+    private const FIRST_ROW_SECRET = 'UID 1: secret ';
+
     private VaultServiceInterface $vaultService;
 
     private ConnectionPool $connectionPool;
@@ -429,10 +433,10 @@ final class VaultMigrateFieldCommandTest extends TestCase
             'field' => 'api_key',
         ]);
 
-        $display = preg_replace('/\s+/', ' ', $this->commandTester->getDisplay());
+        $display = preg_replace(self::WHITESPACE_RUN, ' ', $this->commandTester->getDisplay());
         self::assertIsString($display);
         self::assertStringContainsString(
-            'UID 1: secret ' . $stored[0] . ' stored, field not updated: the record changed since it was read',
+            self::FIRST_ROW_SECRET . $stored[0] . ' stored, field not updated: the record changed since it was read',
             $display,
         );
         self::assertSame(1, $exitCode);
@@ -455,9 +459,9 @@ final class VaultMigrateFieldCommandTest extends TestCase
             'field' => 'api_key',
         ]);
 
-        $display = preg_replace('/\s+/', ' ', $this->commandTester->getDisplay());
+        $display = preg_replace(self::WHITESPACE_RUN, ' ', $this->commandTester->getDisplay());
         self::assertIsString($display);
-        self::assertStringContainsString('UID 1: secret ' . $stored[0] . ' stored, field not updated: 2 rows hold this UID', $display);
+        self::assertStringContainsString(self::FIRST_ROW_SECRET . $stored[0] . ' stored, field not updated: 2 rows hold this UID', $display);
         self::assertSame(1, $exitCode);
     }
 
@@ -681,9 +685,9 @@ final class VaultMigrateFieldCommandTest extends TestCase
         ]);
 
         self::assertCount(1, $stored);
-        $display = preg_replace('/\s+/', ' ', $this->commandTester->getDisplay());
+        $display = preg_replace(self::WHITESPACE_RUN, ' ', $this->commandTester->getDisplay());
         self::assertIsString($display);
-        self::assertStringContainsString('UID 1: secret ' . $stored[0] . ' stored, field not updated: write failed', $display);
+        self::assertStringContainsString(self::FIRST_ROW_SECRET . $stored[0] . ' stored, field not updated: write failed', $display);
         self::assertMatchesRegularExpression('/Successfully migrated\s+1\b/', $display);
         self::assertMatchesRegularExpression('/Failed\s+0\b/', $display);
         self::assertSame(1, $exitCode, 'An unwritten field still needs the operator');
