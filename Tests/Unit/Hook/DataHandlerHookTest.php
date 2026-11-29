@@ -43,6 +43,7 @@ use TYPO3\CMS\Core\Database\Connection;
 use TYPO3\CMS\Core\Database\ConnectionPool;
 use TYPO3\CMS\Core\Database\Query\QueryBuilder;
 use TYPO3\CMS\Core\DataHandling\DataHandler;
+use TYPO3\CMS\Core\Information\Typo3Version;
 use TYPO3\CMS\Core\Messaging\FlashMessageQueue;
 use TYPO3\CMS\Core\Messaging\FlashMessageService;
 use TYPO3\CMS\Core\Schema\TcaSchemaFactory;
@@ -890,15 +891,30 @@ final class DataHandlerHookTest extends TestCase
     }
 
     /**
-     * A modified version stands in for its live record; TYPO3 14 deletes the
-     * live record, which turns the version into a delete placeholder.
+     * A modified version of the user's workspace stands in for its live
+     * record: TYPO3 14 deletes the live record, which turns the version into
+     * a delete placeholder, so the secrets stay. TYPO3 13.4 discards the
+     * version instead, so its secrets go behind the preflight.
      */
     #[Test]
-    public function aDeleteOfAModifiedVersionInAWorkspaceKeepsTheSecrets(): void
+    public function aDeleteOfAModifiedVersionFollowsCoresPath(): void
     {
         $this->mockWorkspaceDeleteOf(['uid' => 43, 't3ver_wsid' => 1, 't3ver_oid' => 42, 't3ver_state' => 0, 'api_key' => self::EXISTING_UUID]);
-        $this->vaultService->expects(self::never())->method('assertDeletable');
-        $this->vaultService->expects(self::never())->method('delete');
+        $expected = (new Typo3Version())->getMajorVersion() >= 14 ? self::never() : self::once();
+        $this->vaultService->expects($expected)->method('assertDeletable');
+
+        $this->subject->processCmdmap_preProcess('delete', 'tx_test', 43, null, $this->dataHandler, false);
+    }
+
+    /**
+     * A modified version of another workspace is discarded (or refused) by
+     * core on every version, so the preflight runs.
+     */
+    #[Test]
+    public function aDeleteOfAVersionOfAnotherWorkspaceRunsThePreflight(): void
+    {
+        $this->mockWorkspaceDeleteOf(['uid' => 43, 't3ver_wsid' => 2, 't3ver_oid' => 42, 't3ver_state' => 0, 'api_key' => self::EXISTING_UUID]);
+        $this->vaultService->expects(self::once())->method('assertDeletable')->with(self::EXISTING_UUID);
 
         $this->subject->processCmdmap_preProcess('delete', 'tx_test', 43, null, $this->dataHandler, false);
     }

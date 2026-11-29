@@ -24,6 +24,7 @@ use TYPO3\CMS\Core\Authentication\BackendUserAuthentication;
 use TYPO3\CMS\Core\Database\Connection;
 use TYPO3\CMS\Core\Database\ConnectionPool;
 use TYPO3\CMS\Core\DataHandling\DataHandler;
+use TYPO3\CMS\Core\Information\Typo3Version;
 
 use function array_filter;
 use function array_key_last;
@@ -664,27 +665,33 @@ final class DataHandlerHook
     /**
      * Does a delete command for this row, in the DataHandler user's
      * workspace, make core keep the live record behind a delete placeholder?
-     * That is the case for a live row and for a modified version (TYPO3 14
-     * deletes its live record; 13.4 discards the version, and the discard
-     * settle step deletes a secret only it held). A row that exists only in
-     * the workspace, or a placeholder, is discarded instead: its own secrets
-     * go with it, behind the same preflight as a live delete.
+     * The rule follows `DataHandler::deleteAction()`: a live row always does;
+     * a modified version of the user's workspace does from TYPO3 14 on, which
+     * deletes its live record instead. Any other workspace row, and on 13.4
+     * every workspace row, is discarded: its own secrets go with it, behind
+     * the same preflight as a live delete.
      *
      * @param array<string, mixed> $record
      */
     private function deleteMakesAPlaceholder(string $table, array $record, DataHandler $dataHandler): bool
     {
-        if ($this->workspaceOf($dataHandler) <= 0 || !$this->isWorkspaceAware($table)) {
+        $workspace = $this->workspaceOf($dataHandler);
+        if ($workspace <= 0 || !$this->isWorkspaceAware($table)) {
             return false;
         }
 
         $recordWorkspace = $record['t3ver_wsid'] ?? 0;
-        $liveUid         = $record['t3ver_oid'] ?? 0;
-        $versionState    = $record['t3ver_state'] ?? 0;
+        if (!is_numeric($recordWorkspace) || (int) $recordWorkspace === 0) {
+            return true;
+        }
 
-        return !is_numeric($recordWorkspace)
-            || (int) $recordWorkspace === 0
-            || (is_numeric($liveUid) && (int) $liveUid > 0 && is_numeric($versionState) && (int) $versionState === 0);
+        $liveUid      = $record['t3ver_oid'] ?? 0;
+        $versionState = $record['t3ver_state'] ?? 0;
+
+        return (new Typo3Version())->getMajorVersion() >= 14
+            && (int) $recordWorkspace === $workspace
+            && is_numeric($liveUid) && (int) $liveUid > 0
+            && is_numeric($versionState) && (int) $versionState === 0;
     }
 
     /**

@@ -15,6 +15,7 @@ use Netresearch\NrVault\Tests\Functional\AbstractVaultFunctionalTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use TYPO3\CMS\Core\DataHandling\DataHandler;
+use TYPO3\CMS\Core\Information\Typo3Version;
 use TYPO3\CMS\Core\Localization\LanguageServiceFactory;
 use TYPO3\CMS\Core\Utility\GeneralUtility;
 
@@ -22,7 +23,9 @@ use TYPO3\CMS\Core\Utility\GeneralUtility;
  * A delete in a workspace of a record that exists only there discards the
  * record, and its secret goes with it. The vault's delete check runs before
  * core discards the record, as for a live delete: a refused secret delete
- * keeps both the record and the secret (#590).
+ * keeps both the record and the secret (#590). The same holds for a modified
+ * version that TYPO3 13.4 discards, while TYPO3 14 turns it into a delete
+ * placeholder that keeps its secret.
  */
 #[CoversClass(DataHandlerHook::class)]
 final class WorkspaceDeleteRefusalTest extends AbstractVaultFunctionalTestCase
@@ -82,12 +85,7 @@ final class WorkspaceDeleteRefusalTest extends AbstractVaultFunctionalTestCase
         $identifier = $this->seedSecret(owner: 2);
         $uid        = $this->seedWorkspaceOnlyRecord($identifier);
 
-        $GLOBALS['BE_USER']->setWorkspace(self::WORKSPACE);
-        $GLOBALS['LANG'] = $this->get(LanguageServiceFactory::class)->createFromUserPreferences(null);
-        $dataHandler     = GeneralUtility::makeInstance(DataHandler::class);
-        $dataHandler->start([], [self::TABLE => [$uid => ['delete' => 1]]]);
-        $dataHandler->process_cmdmap();
-        $GLOBALS['BE_USER']->setWorkspace(0);
+        $this->deleteInWorkspace($uid);
 
         self::assertSame(1, $this->getConnectionPool()->getConnectionForTable(self::TABLE)->count('*', self::TABLE, ['uid' => $uid]), 'The record must be kept');
         self::assertSame(
@@ -100,6 +98,54 @@ final class WorkspaceDeleteRefusalTest extends AbstractVaultFunctionalTestCase
             $this->getConnectionPool()->getConnectionForTable('tx_nrvault_audit_log')->count('*', 'tx_nrvault_audit_log', ['secret_identifier' => $identifier, 'action' => 'access_denied', 'success' => 0]),
             'The vault refused the delete',
         );
+    }
+
+    /**
+     * A modified version that holds a secret of its own, deleted by its own
+     * uid. Either way the version row and its secret stay: TYPO3 14 turns it
+     * into a delete placeholder, and on 13.4 the refused secret delete
+     * cancels the discard.
+     */
+    #[Test]
+    public function aDeletedModifiedVersionKeepsASecretTheUserMayNotDelete(): void
+    {
+        $this->grantDeleteOperation();
+        $identifier = $this->seedSecret(owner: 2);
+        $connection = $this->getConnectionPool()->getConnectionForTable(self::TABLE);
+        $connection->insert(self::TABLE, ['pid' => 1, 'title' => 'Live record', 'api_key' => '']);
+
+        $liveUid = (int) $connection->lastInsertId();
+        $connection->insert(self::TABLE, [
+            'pid'         => 1,
+            'title'       => 'Workspace record',
+            'api_key'     => $identifier,
+            't3ver_wsid'  => self::WORKSPACE,
+            't3ver_oid'   => $liveUid,
+            't3ver_state' => 0,
+        ]);
+        $versionUid = (int) $connection->lastInsertId();
+
+        $this->deleteInWorkspace($versionUid);
+
+        self::assertSame(1, $connection->count('*', self::TABLE, ['uid' => $versionUid]), 'The version row must be kept');
+        self::assertSame(
+            0,
+            $this->getConnectionPool()->getConnectionForTable('tx_nrvault_secret')->count('*', 'tx_nrvault_secret', ['identifier' => $identifier, 'deleted' => 1]),
+            'The secret must be kept',
+        );
+        if ((new Typo3Version())->getMajorVersion() >= 14) {
+            self::assertSame(2, (int) $connection->select(['t3ver_state'], self::TABLE, ['uid' => $versionUid])->fetchOne(), 'TYPO3 14 makes the version a delete placeholder');
+        }
+    }
+
+    private function deleteInWorkspace(int $uid): void
+    {
+        $GLOBALS['BE_USER']->setWorkspace(self::WORKSPACE);
+        $GLOBALS['LANG'] = $this->get(LanguageServiceFactory::class)->createFromUserPreferences(null);
+        $dataHandler     = GeneralUtility::makeInstance(DataHandler::class);
+        $dataHandler->start([], [self::TABLE => [$uid => ['delete' => 1]]]);
+        $dataHandler->process_cmdmap();
+        $GLOBALS['BE_USER']->setWorkspace(0);
     }
 
     /**
