@@ -875,6 +875,26 @@ final class DataHandlerHookTest extends TestCase
     }
 
     /**
+     * In a workspace core deletes no live row of a workspace-aware table, so
+     * a delete there neither reads the record nor deletes a secret (#590).
+     */
+    #[Test]
+    public function aDeleteInAWorkspaceKeepsTheSecrets(): void
+    {
+        $this->mockTcaSchemaForTable('tx_test', [
+            'api_key' => ['type' => 'input', 'renderType' => 'vaultSecret'],
+        ]);
+        $GLOBALS['TCA']['tx_test']['ctrl']['versioningWS'] = true;
+        $this->dataHandler->BE_USER                        = $this->backendUserIn(1);
+
+        $this->connectionPool->expects(self::never())->method('getConnectionForTable');
+        $this->vaultService->expects(self::never())->method('assertDeletable');
+        $this->vaultService->expects(self::never())->method('delete');
+
+        $this->subject->processCmdmap_preProcess('delete', 'tx_test', 42, null, $this->dataHandler, false);
+    }
+
+    /**
      * A discarded version's secret is deleted once no row holds it any more,
      * the version row included (#565).
      */
