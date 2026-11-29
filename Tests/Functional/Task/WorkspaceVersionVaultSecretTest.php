@@ -37,8 +37,9 @@ use TYPO3\TestingFramework\Core\Functional\Framework\DataHandling\ActionService;
  * it although it reaches the hook under the live uid (#582).
  *
  * The publish invariant: publishing never rotates, rewrites or deletes a
- * live secret; the only vault write at publish is handing a new draft
- * secret to a live row that had none.
+ * secret a live row holds; the vault writes at publish are handing a new
+ * draft secret to a live row that had none, and deleting a draft secret no
+ * row holds any more.
  */
 #[CoversClass(DataHandlerHook::class)]
 #[CoversClass(PendingSecretExtractor::class)]
@@ -316,6 +317,37 @@ final class WorkspaceVersionVaultSecretTest extends AbstractVaultFunctionalTestC
 
         self::assertSame($liveId, $this->fieldOf($liveUid), self::LIVE_KEEPS_IDENTIFIER);
         self::assertSame($liveValue, $this->get(VaultServiceInterface::class)->retrieve($liveId), self::LIVE_KEEPS_SECRET);
+    }
+
+    /**
+     * Publish invariant, second half: a draft entered on a version before
+     * the live record got a secret is not handed over; it is deleted once no
+     * row holds it, and the live secret stays unchanged.
+     */
+    #[Test]
+    public function aDraftTheLiveRecordDidNotTakeIsDeletedOnPublish(): void
+    {
+        $actionService = new ActionService();
+        $vaultService  = $this->get(VaultServiceInterface::class);
+        $liveValue     = 'live-' . bin2hex(random_bytes(8));
+        $liveUid       = $this->createLiveRecord($actionService, []);
+
+        $GLOBALS['BE_USER']->setWorkspace(self::WORKSPACE);
+        $actionService->modifyRecord(self::TABLE, $liveUid, ['api_key' => 'draft-' . bin2hex(random_bytes(8))]);
+        $draftId = $this->fieldOf($this->versionUidOf($liveUid));
+        $GLOBALS['BE_USER']->setWorkspace(0);
+        $actionService->modifyRecord(self::TABLE, $liveUid, ['api_key' => $liveValue]);
+        $liveId = $this->fieldOf($liveUid);
+        $before = $vaultService->getMetadata($liveId);
+
+        $GLOBALS['BE_USER']->setWorkspace(self::WORKSPACE);
+        $actionService->publishRecord(self::TABLE, $liveUid);
+        $GLOBALS['BE_USER']->setWorkspace(0);
+
+        self::assertSame($liveId, $this->fieldOf($liveUid), self::LIVE_KEEPS_IDENTIFIER);
+        self::assertSame($liveValue, $vaultService->retrieve($liveId), self::LIVE_KEEPS_SECRET);
+        self::assertSame($before->version, $vaultService->getMetadata($liveId)->version, 'The live secret is not rotated');
+        self::assertFalse($vaultService->exists($draftId), 'The draft no row holds any more is deleted');
     }
 
     /**
