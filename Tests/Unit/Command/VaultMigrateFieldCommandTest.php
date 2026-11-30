@@ -60,6 +60,9 @@ final class VaultMigrateFieldCommandTest extends TestCase
 
     private const FIRST_ROW_SECRET = 'UID 1: secret ';
 
+    /** A value in the format of a vault identifier. */
+    private const IDENTIFIER_LIKE_VALUE = '01937b6e-4b6c-7abc-8def-0123456789ab';
+
     private VaultServiceInterface $vaultService;
 
     private ConnectionPool $connectionPool;
@@ -603,13 +606,13 @@ final class VaultMigrateFieldCommandTest extends TestCase
 
         // With --force, records with UUID v7 values should also be returned
         $this->mockQueryReturnsRecords([
-            ['uid' => 1, 'api_key' => '01937b6e-4b6c-7abc-8def-0123456789ab'],
+            ['uid' => 1, 'api_key' => self::IDENTIFIER_LIKE_VALUE],
         ]);
 
         // The value only looks like an identifier: no secret has it.
         $vaultService
             ->method('getMetadata')
-            ->willThrowException(SecretNotFoundException::forIdentifier('01937b6e-4b6c-7abc-8def-0123456789ab'));
+            ->willThrowException(SecretNotFoundException::forIdentifier(self::IDENTIFIER_LIKE_VALUE));
         $vaultService
             ->expects(self::once())
             ->method('store');
@@ -654,7 +657,7 @@ final class VaultMigrateFieldCommandTest extends TestCase
     #[DataProvider('existingSecretProvider')]
     public function forceRefusesAValueThatNamesAnExistingSecret(callable $existing): void
     {
-        $identifier   = '01937b6e-4b6c-7abc-8def-0123456789ab';
+        $identifier   = self::IDENTIFIER_LIKE_VALUE;
         $vaultService = $this->useStrictVaultServiceMock();
         $this->mockTableAndFieldExist('api_key');
         $this->mockQueryReturnsRecords([['uid' => 1, 'api_key' => $identifier]]);

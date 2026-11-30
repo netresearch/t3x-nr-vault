@@ -44,6 +44,10 @@ final class VaultMigrateFieldCommandTest extends AbstractVaultFunctionalTestCase
     /** A column shorter than the 36 characters of an identifier. */
     private const SHORT_COLUMN = 'short_key';
 
+    private const WHITESPACE_RUN = '/\s+/';
+
+    private const CLEANUP_REASON = 'test cleanup';
+
     protected ?string $backendUserFixture = __DIR__ . '/../Fixtures/Users/be_users.csv';
 
     /**
@@ -109,8 +113,8 @@ final class VaultMigrateFieldCommandTest extends AbstractVaultFunctionalTestCase
         self::assertSame($identifier, $connection->select([self::FIXTURE_COLUMN], self::FIXTURE_TABLE, ['uid' => 1])->fetchOne());
         self::assertSame('existing-secret-value', $vaultService->retrieve($identifier));
         self::assertCount(1, $vaultService->list(), 'No secret was added');
-        self::assertStringContainsString('existing secret ' . $identifier, (string) preg_replace('/\s+/', ' ', $tester->getDisplay()));
-        $vaultService->delete($identifier, 'test cleanup');
+        self::assertStringContainsString('existing secret ' . $identifier, (string) preg_replace(self::WHITESPACE_RUN, ' ', $tester->getDisplay()));
+        $vaultService->delete($identifier, self::CLEANUP_REASON);
     }
 
     /**
@@ -160,7 +164,7 @@ final class VaultMigrateFieldCommandTest extends AbstractVaultFunctionalTestCase
 
         self::assertSame(1, $exitCode, $tester->getDisplay());
         self::assertSame('edited-plaintext', $connection->select([self::FIXTURE_COLUMN], self::FIXTURE_TABLE, ['uid' => 1])->fetchOne());
-        self::assertStringContainsString('the record changed since it was read', (string) preg_replace('/\s+/', ' ', $tester->getDisplay()));
+        self::assertStringContainsString('the record changed since it was read', (string) preg_replace(self::WHITESPACE_RUN, ' ', $tester->getDisplay()));
     }
 
     /**
@@ -187,7 +191,7 @@ final class VaultMigrateFieldCommandTest extends AbstractVaultFunctionalTestCase
             $connection->select([self::FIXTURE_COLUMN], self::FIXTURE_TABLE, [], [], ['uid' => 'ASC'])->fetchFirstColumn(),
         );
         self::assertStringContainsString('UID customer-A: secret ', $tester->getDisplay());
-        self::assertStringContainsString('2 rows hold this UID', (string) preg_replace('/\s+/', ' ', $tester->getDisplay()));
+        self::assertStringContainsString('2 rows hold this UID', (string) preg_replace(self::WHITESPACE_RUN, ' ', $tester->getDisplay()));
     }
 
     /**
@@ -213,7 +217,7 @@ final class VaultMigrateFieldCommandTest extends AbstractVaultFunctionalTestCase
 
         $vaultService = $this->get(VaultServiceInterface::class);
         self::assertSame('migrate-field-plaintext', $vaultService->retrieve($identifier));
-        $vaultService->delete($identifier, 'test cleanup');
+        $vaultService->delete($identifier, self::CLEANUP_REASON);
     }
 
     /**
@@ -244,7 +248,7 @@ final class VaultMigrateFieldCommandTest extends AbstractVaultFunctionalTestCase
 
         $vaultService = $this->get(VaultServiceInterface::class);
         foreach ($migrated as $identifier) {
-            $vaultService->delete($identifier, 'test cleanup');
+            $vaultService->delete($identifier, self::CLEANUP_REASON);
         }
     }
 
@@ -280,14 +284,14 @@ final class VaultMigrateFieldCommandTest extends AbstractVaultFunctionalTestCase
         self::assertSame('short-plaintext', $connection->select([self::SHORT_COLUMN], self::FIXTURE_TABLE, ['uid' => 1])->fetchOne());
         self::assertStringContainsString(
             'stored, field not updated: the column did not keep the full identifier',
-            (string) preg_replace('/\s+/', ' ', $tester->getDisplay()),
+            (string) preg_replace(self::WHITESPACE_RUN, ' ', $tester->getDisplay()),
         );
 
         $vaultService = $this->get(VaultServiceInterface::class);
         $secrets      = $vaultService->list();
         self::assertCount(1, $secrets);
         self::assertSame('short-plaintext', $vaultService->retrieve($secrets[0]->identifier));
-        $vaultService->delete($secrets[0]->identifier, 'test cleanup');
+        $vaultService->delete($secrets[0]->identifier, self::CLEANUP_REASON);
     }
 
     /**
@@ -314,7 +318,7 @@ final class VaultMigrateFieldCommandTest extends AbstractVaultFunctionalTestCase
         foreach ($connection->select([self::FIXTURE_COLUMN], self::FIXTURE_TABLE, [], [], ['uid' => 'ASC'])->fetchFirstColumn() as $identifier) {
             self::assertIsString($identifier);
             $values[] = $vaultService->retrieve($identifier);
-            $vaultService->delete($identifier, 'test cleanup');
+            $vaultService->delete($identifier, self::CLEANUP_REASON);
         }
 
         self::assertSame(['first-plaintext', 'second-plaintext'], $values);
@@ -347,7 +351,7 @@ final class VaultMigrateFieldCommandTest extends AbstractVaultFunctionalTestCase
         $vaultService = $this->get(VaultServiceInterface::class);
         self::assertSame('reference-neighbour-plaintext', $vaultService->retrieve($migrated));
         foreach ($vaultService->list() as $secret) {
-            $vaultService->delete($secret->identifier, 'test cleanup');
+            $vaultService->delete($secret->identifier, self::CLEANUP_REASON);
         }
     }
 
