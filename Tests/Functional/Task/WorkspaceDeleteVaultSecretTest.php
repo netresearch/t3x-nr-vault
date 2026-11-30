@@ -119,9 +119,11 @@ final class WorkspaceDeleteVaultSecretTest extends AbstractVaultFunctionalTestCa
     }
 
     /**
-     * The version holds a secret of its own when it is deleted. The delete
-     * placeholder keeps it; discarding the deletion deletes it and keeps the
-     * live secret.
+     * The version holds a secret of its own when it is deleted: entered in
+     * the workspace while the live record had none, before the live record
+     * got its secret (an existing secret cannot be changed in a workspace,
+     * #589). The delete placeholder keeps it; discarding the deletion
+     * deletes it and keeps the live secret.
      */
     #[Test]
     public function discardingTheDeletionOfAVersionWithItsOwnSecretKeepsTheLiveSecret(): void
@@ -129,16 +131,20 @@ final class WorkspaceDeleteVaultSecretTest extends AbstractVaultFunctionalTestCa
         $actionService = new ActionService();
         $vaultService  = $this->get(VaultServiceInterface::class);
         $plaintext     = 'live-' . bin2hex(random_bytes(8));
-        $liveUid       = $this->createRecord($actionService, self::TABLE, $plaintext);
-        $liveId        = $this->fieldOf(self::TABLE, $liveUid);
+        $liveUid       = $this->createRecord($actionService, self::TABLE, '');
 
         $GLOBALS['BE_USER']->setWorkspace(self::WORKSPACE);
-        $actionService->modifyRecord(self::TABLE, $liveUid, ['title' => 'Workspace record']);
+        $actionService->modifyRecord(self::TABLE, $liveUid, ['title' => 'Workspace record', 'api_key' => 'version-' . bin2hex(random_bytes(8))]);
         $versionUid = $this->versionUidOf($liveUid);
-        $actionService->modifyRecord(self::TABLE, $versionUid, ['api_key' => 'version-' . bin2hex(random_bytes(8))]);
-        $versionId = $this->fieldOf(self::TABLE, $versionUid);
+        $versionId  = $this->fieldOf(self::TABLE, $versionUid);
+
+        $GLOBALS['BE_USER']->setWorkspace(0);
+        $actionService->modifyRecord(self::TABLE, $liveUid, ['api_key' => $plaintext]);
+        $liveId = $this->fieldOf(self::TABLE, $liveUid);
+        self::assertNotSame('', $versionId, 'The version must hold a secret');
         self::assertNotSame($liveId, $versionId, 'The version must hold a secret of its own');
 
+        $GLOBALS['BE_USER']->setWorkspace(self::WORKSPACE);
         $actionService->deleteRecord(self::TABLE, $liveUid);
         self::assertTrue($vaultService->exists($versionId), 'The delete placeholder keeps the secret of the version');
 

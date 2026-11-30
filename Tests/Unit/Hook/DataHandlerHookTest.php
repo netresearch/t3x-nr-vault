@@ -50,6 +50,7 @@ use TYPO3\CMS\Core\Schema\TcaSchemaFactory;
 
 use function array_keys;
 use function array_slice;
+use function array_values;
 use function count;
 use function sprintf;
 
@@ -2804,6 +2805,243 @@ final class DataHandlerHookTest extends TestCase
         yield 'error/update, exception/blank' => [Error::class, RuntimeException::class, null];
         yield 'exception/update, exception/cleanup' => [RuntimeException::class, null, RuntimeException::class];
         yield 'exception/update, error/cleanup' => [RuntimeException::class, null, Error::class];
+    }
+
+    /**
+     * A write in a workspace whose live-record lookup fails cannot tell
+     * whether it changes an existing secret: the field is left out and the
+     * editor is told (#589).
+     */
+    #[Test]
+    public function aWorkspaceWriteIsLeftOutWhenTheLiveLookupFails(): void
+    {
+        $this->mockVersionedTable();
+        $this->dataHandler->BE_USER = $this->backendUserIn(1);
+        $this->connectionPool->method('getConnectionForTable')->willThrowException(new RuntimeException('db down', 1795200001));
+        $this->dataHandler->expects(self::once())->method('log')->with(
+            'tx_test',
+            7,
+            2,
+            null,
+            1,
+            self::stringContains('was not saved and the stored secret was left unchanged'),
+        );
+        $this->vaultService->expects(self::never())->method('rotate');
+        $this->vaultService->expects(self::never())->method('store');
+
+        $fieldArray = ['api_key' => ['value' => 'rotated', '_vault_identifier' => self::EXISTING_UUID, '_vault_checksum' => 'checksum']];
+        $this->subject->processDatamap_preProcessFieldArray($fieldArray, 'tx_test', 7, $this->dataHandler);
+        $this->subject->processDatamap_afterDatabaseOperations('update', 'tx_test', 7, $fieldArray, $this->dataHandler);
+
+        self::assertArrayNotHasKey('api_key', $fieldArray, 'The field must not be written');
+    }
+
+    /**
+     * A version of a live record that holds a secret: a change of that
+     * secret in the workspace is refused with an error.
+     */
+    #[Test]
+    public function aWorkspaceChangeOfAnExistingSecretIsRefused(): void
+    {
+        $this->mockVersionedTable();
+        $this->dataHandler->BE_USER = $this->backendUserIn(1);
+        $this->mockRows(['t3ver_wsid' => 1, 't3ver_oid' => 5, 'api_key' => self::EXISTING_UUID], ['api_key' => self::EXISTING_UUID]);
+        $this->dataHandler->expects(self::once())->method('log')->with(
+            'tx_test',
+            7,
+            2,
+            null,
+            1,
+            self::stringContains('can only be changed in the live workspace'),
+        );
+        $this->vaultService->expects(self::never())->method('rotate');
+
+        $fieldArray = ['title' => 'Changed', 'api_key' => ['value' => 'rotated', '_vault_identifier' => self::EXISTING_UUID, '_vault_checksum' => 'checksum']];
+        $this->subject->processDatamap_preProcessFieldArray($fieldArray, 'tx_test', 7, $this->dataHandler);
+        $this->subject->processDatamap_afterDatabaseOperations('update', 'tx_test', 7, $fieldArray, $this->dataHandler);
+
+        self::assertSame(['title' => 'Changed'], $fieldArray, 'Only the vault field is left out');
+    }
+
+    /**
+     * A version whose live record holds no secret: a new secret is stored
+     * for the version.
+     */
+    #[Test]
+    public function aNewSecretInAWorkspaceIsStoredForTheVersion(): void
+    {
+        $this->mockVersionedTable();
+        $this->dataHandler->BE_USER = $this->backendUserIn(1);
+        $this->mockRows(['t3ver_wsid' => 1, 't3ver_oid' => 5, 'api_key' => ''], ['api_key' => '']);
+        $this->dataHandler->expects(self::never())->method('log');
+
+        $fieldArray = ['api_key' => 'new-secret'];
+        $this->subject->processDatamap_preProcessFieldArray($fieldArray, 'tx_test', 7, $this->dataHandler);
+
+        self::assertIsString($fieldArray['api_key']);
+        self::assertMatchesRegularExpression(self::UUID_PATTERN, $fieldArray['api_key']);
+    }
+
+    /**
+     * A record that exists only in the workspace has no live secret.
+     */
+    #[Test]
+    public function aWorkspaceOnlyRecordMayChangeItsSecret(): void
+    {
+        $this->mockVersionedTable();
+        $this->dataHandler->BE_USER = $this->backendUserIn(1);
+        $this->mockRows(['t3ver_wsid' => 1, 't3ver_oid' => 0, 'api_key' => self::EXISTING_UUID]);
+        $this->dataHandler->expects(self::never())->method('log');
+
+        $fieldArray = ['api_key' => ['value' => 'rotated', '_vault_identifier' => self::EXISTING_UUID, '_vault_checksum' => 'checksum']];
+        $this->subject->processDatamap_preProcessFieldArray($fieldArray, 'tx_test', 7, $this->dataHandler);
+
+        self::assertSame(self::EXISTING_UUID, $fieldArray['api_key']);
+    }
+
+    /**
+     * In the live workspace a write rotates the submitted identifier and
+     * reads no live record.
+     */
+    #[Test]
+    public function aLiveWorkspaceWriteReadsNoLiveRecord(): void
+    {
+        $this->mockVersionedTable();
+        $this->dataHandler->BE_USER = $this->backendUserIn(0);
+        $this->connectionPool->expects(self::never())->method('getConnectionForTable');
+
+        $fieldArray = ['api_key' => ['value' => 'rotated', '_vault_identifier' => self::EXISTING_UUID, '_vault_checksum' => 'checksum']];
+        $this->subject->processDatamap_preProcessFieldArray($fieldArray, 'tx_test', 7, $this->dataHandler);
+
+        self::assertSame(self::EXISTING_UUID, $fieldArray['api_key']);
+    }
+
+    /**
+     * Only a publish (`swap` or `publish`) replaces the live record's values;
+     * other `version` actions read no live record.
+     */
+    #[Test]
+    public function aVersionCommandThatDoesNotPublishReadsNoLiveRecord(): void
+    {
+        $this->mockVersionedTable();
+        $this->dataHandler->BE_USER = $this->backendUserIn(1);
+        $this->connectionPool->expects(self::never())->method('getConnectionForTable');
+
+        $this->subject->processCmdmap_preProcess('version', 'tx_test', 7, ['action' => 'new'], $this->dataHandler, false);
+        $this->subject->processCmdmap_postProcess('version', 'tx_test', 7, ['action' => 'new'], $this->dataHandler, false);
+    }
+
+    /**
+     * A publish whose vault fields cannot be compared with the live record
+     * is reported as an error.
+     */
+    #[Test]
+    public function aPublishWhoseLookupFailsIsReported(): void
+    {
+        $this->mockVersionedTable();
+        $this->dataHandler->BE_USER = $this->backendUserIn(1);
+        $this->connectionPool->method('getConnectionForTable')->willThrowException(new RuntimeException('db down', 1795200002));
+        $this->dataHandler->expects(self::once())->method('log')->with('tx_test', 7, 2, null, 1, self::stringContains('could not be compared with the live record before publishing'));
+
+        $command = ['action' => 'publish', 'swapWith' => 8];
+        $this->subject->processCmdmap_preProcess('version', 'tx_test', 7, $command, $this->dataHandler, false);
+    }
+
+    /**
+     * A version that holds something other than the live secret gets the
+     * live identifier before core publishes it. When core did not publish
+     * it (the version row is still there), it gets back what it held, and
+     * nothing is deleted.
+     */
+    #[Test]
+    public function aVersionCoreDidNotPublishGetsBackWhatItHeld(): void
+    {
+        $this->mockVersionedTable();
+        $this->dataHandler->BE_USER = $this->backendUserIn(1);
+        $connection                 = $this->mockRows(['api_key' => self::EXISTING_UUID], ['t3ver_oid' => 7, 'api_key' => self::SECOND_UUID]);
+        $connection->method('count')->willReturn(1);
+        $updates = [];
+        $connection->expects(self::exactly(2))->method('update')->willReturnCallback(
+            static function (string $table, array $data, array $criteria) use (&$updates): int {
+                $updates[] = [$table, $data, $criteria];
+
+                return 1;
+            },
+        );
+        $this->vaultService->expects(self::never())->method('rotate');
+        $this->vaultService->expects(self::never())->method('delete');
+
+        $command = ['action' => 'swap', 'swapWith' => 8];
+        $this->subject->processCmdmap_preProcess('version', 'tx_test', 7, $command, $this->dataHandler, false);
+        $this->subject->processCmdmap_postProcess('version', 'tx_test', 7, $command, $this->dataHandler, false);
+
+        self::assertSame([
+            ['tx_test', ['api_key' => self::EXISTING_UUID], ['uid' => 8]],
+            ['tx_test', ['api_key' => self::SECOND_UUID], ['uid' => 8]],
+        ], $updates, 'The version gets the live identifier, then back what it held');
+    }
+
+    /**
+     * After the publish the secret the version held, which the live record
+     * did not take, is deleted once no row holds it.
+     */
+    #[Test]
+    public function aSecretThePublishDidNotHandOverIsDeleted(): void
+    {
+        $this->mockDiscard(holders: 0);
+        $this->dataHandler->BE_USER = $this->backendUserIn(1);
+        $connection                 = $this->mockRows(['api_key' => self::EXISTING_UUID], ['t3ver_oid' => 7, 'api_key' => self::SECOND_UUID]);
+        $connection->method('count')->willReturn(0);
+        $connection->expects(self::once())->method('update')->with('tx_test', ['api_key' => self::EXISTING_UUID], ['uid' => 8]);
+        $this->vaultService->expects(self::once())->method('delete')->with(self::SECOND_UUID, 'Workspace version published over a live secret');
+
+        $command = ['action' => 'publish', 'swapWith' => 8];
+        $this->subject->processCmdmap_preProcess('version', 'tx_test', 7, $command, $this->dataHandler, false);
+        $this->subject->processCmdmap_postProcess('version', 'tx_test', 7, $command, $this->dataHandler, false);
+    }
+
+    /**
+     * A version that shares the live identifier needs nothing.
+     */
+    #[Test]
+    public function aVersionSharingTheLiveSecretIsPublishedUnchanged(): void
+    {
+        $this->mockVersionedTable();
+        $this->dataHandler->BE_USER = $this->backendUserIn(1);
+        $connection                 = $this->mockRows(['api_key' => self::EXISTING_UUID], ['t3ver_oid' => 7, 'api_key' => self::EXISTING_UUID]);
+        $connection->expects(self::never())->method('update');
+        $this->vaultService->expects(self::never())->method('delete');
+
+        $command = ['action' => 'publish', 'swapWith' => 8];
+        $this->subject->processCmdmap_preProcess('version', 'tx_test', 7, $command, $this->dataHandler, false);
+        $this->subject->processCmdmap_postProcess('version', 'tx_test', 7, $command, $this->dataHandler, false);
+    }
+
+    /**
+     * A workspace-aware tx_test with a vault field.
+     */
+    private function mockVersionedTable(): void
+    {
+        $this->mockTcaSchemaForTable('tx_test', [
+            'api_key' => ['type' => 'input', 'renderType' => 'vaultSecret'],
+        ]);
+        $GLOBALS['TCA']['tx_test']['ctrl']['versioningWS'] = true;
+    }
+
+    /**
+     * A connection whose selects return the given rows in turn.
+     *
+     * @param array<string, mixed> ...$rows
+     */
+    private function mockRows(array ...$rows): Connection&MockObject
+    {
+        $result = $this->createMock(Result::class);
+        $result->method('fetchAssociative')->willReturnOnConsecutiveCalls(...array_values($rows));
+        $connection = $this->createMock(Connection::class);
+        $connection->method('select')->willReturn($result);
+        $this->connectionPool->method('getConnectionForTable')->willReturn($connection);
+
+        return $connection;
     }
 
     private function hookWith(RecordLinkFactoryInterface $recordLinkFactory): DataHandlerHook
