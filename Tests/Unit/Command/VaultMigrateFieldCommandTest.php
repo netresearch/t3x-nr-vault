@@ -41,6 +41,7 @@ use TYPO3\CMS\Core\Database\Query\QueryBuilder;
 use function array_keys;
 use function count;
 use function is_int;
+use function is_string;
 use function sprintf;
 
 /**
@@ -53,7 +54,7 @@ use function sprintf;
 #[CoversClass(VaultMigrateFieldCommand::class)]
 final class VaultMigrateFieldCommandTest extends TestCase
 {
-    private const MSG_SUCCESSFULLY_MIGRATED = 'Successfully migrated';
+    private const MSG_SECRETS_STORED = 'Secrets stored';
 
     private const WHITESPACE_RUN = '/\s+/';
 
@@ -224,7 +225,7 @@ final class VaultMigrateFieldCommandTest extends TestCase
         ]);
 
         self::assertSame(0, $exitCode);
-        self::assertStringContainsString(self::MSG_SUCCESSFULLY_MIGRATED, $this->commandTester->getDisplay());
+        self::assertStringContainsString(self::MSG_SECRETS_STORED, $this->commandTester->getDisplay());
         // Use the canonical validator instead of an ad-hoc regex so the test
         // stays aligned with production's definition of "valid UUID v7".
         self::assertIsString($capturedIdentifier);
@@ -279,7 +280,7 @@ final class VaultMigrateFieldCommandTest extends TestCase
         self::assertStringContainsString('Storage failed', $display);
         // Stronger assertions: summary counts must reflect the failure.
         self::assertMatchesRegularExpression('/Total records\s*\|?\s*1/', $display);
-        self::assertMatchesRegularExpression('/Successfully migrated\s*\|?\s*0/', $display);
+        self::assertMatchesRegularExpression('/Secrets stored\s*\|?\s*0/', $display);
         self::assertMatchesRegularExpression('/Failed\s*\|?\s*1/', $display);
     }
 
@@ -326,7 +327,7 @@ final class VaultMigrateFieldCommandTest extends TestCase
         ]);
 
         self::assertSame(0, $exitCode);
-        self::assertStringContainsString(self::MSG_SUCCESSFULLY_MIGRATED, $this->commandTester->getDisplay());
+        self::assertStringContainsString(self::MSG_SECRETS_STORED, $this->commandTester->getDisplay());
     }
 
     #[Test]
@@ -471,6 +472,64 @@ final class VaultMigrateFieldCommandTest extends TestCase
     }
 
     /**
+     * Without strict SQL mode, MySQL and MariaDB cut an identifier longer
+     * than the column and count the row as written. The read-back finds the
+     * cut value; the field gets the value back that was read, the row is
+     * reported with its identifier, and the run fails.
+     */
+    #[Test]
+    public function aColumnThatCutsTheIdentifierGetsItsValueBack(): void
+    {
+        $stored = $this->captureStoredIdentifiers();
+        $this->mockTableAndFieldExist('api_key');
+        $this->mockQueryReturnsRecords([['uid' => 1, 'api_key' => 'first']], null, [1, 1], 20);
+
+        $this->commandTester->setInputs(['yes']);
+        $exitCode = $this->commandTester->execute([
+            'table' => 'tx_myext_settings',
+            'field' => 'api_key',
+        ]);
+
+        $identifier = $stored[0];
+        self::assertIsString($identifier);
+        self::assertSame([['api_key', $identifier], ['api_key', 'first']], $this->writtenColumns->getArrayCopy());
+        self::assertContains(substr($identifier, 0, 20), $this->boundParameters->getArrayCopy(), 'The restore names the cut value');
+        $display = preg_replace(self::WHITESPACE_RUN, ' ', $this->commandTester->getDisplay());
+        self::assertIsString($display);
+        self::assertStringContainsString(self::FIRST_ROW_SECRET . $stored[0] . ' stored, field not updated: the column did not keep the full identifier', $display);
+        self::assertStringNotContainsString('restoring the value failed', $display);
+        self::assertMatchesRegularExpression('/Secrets stored\s+1\b/', $display);
+        self::assertMatchesRegularExpression('/Stored, field not updated\s+1\b/', $display);
+        self::assertSame(1, $exitCode);
+    }
+
+    /**
+     * A restore that writes no row leaves the cut identifier in the field;
+     * the report says so, and that the secret holds the value.
+     */
+    #[Test]
+    public function aRestoreThatWritesNoRowIsReported(): void
+    {
+        $stored = $this->captureStoredIdentifiers();
+        $this->mockTableAndFieldExist('api_key');
+        $this->mockQueryReturnsRecords([['uid' => 1, 'api_key' => 'first']], null, [1, 0], 20);
+
+        $this->commandTester->setInputs(['yes']);
+        $exitCode = $this->commandTester->execute([
+            'table' => 'tx_myext_settings',
+            'field' => 'api_key',
+        ]);
+
+        $display = preg_replace(self::WHITESPACE_RUN, ' ', $this->commandTester->getDisplay());
+        self::assertIsString($display);
+        self::assertStringContainsString(
+            self::FIRST_ROW_SECRET . $stored[0] . ' stored, field not updated: the column did not keep the full identifier; restoring the value failed (the field changed in between), the secret holds it',
+            $display,
+        );
+        self::assertSame(1, $exitCode);
+    }
+
+    /**
      * A --uid-field value that is no number is bound as it is: cast to int,
      * "customer-A" would name the row with the value 0. The report names it
      * as it is too.
@@ -563,7 +622,7 @@ final class VaultMigrateFieldCommandTest extends TestCase
         ]);
 
         self::assertSame(0, $exitCode);
-        self::assertStringContainsString(self::MSG_SUCCESSFULLY_MIGRATED, $this->commandTester->getDisplay());
+        self::assertStringContainsString(self::MSG_SECRETS_STORED, $this->commandTester->getDisplay());
     }
 
     /**
@@ -635,7 +694,7 @@ final class VaultMigrateFieldCommandTest extends TestCase
         ]);
 
         self::assertSame(0, $exitCode);
-        self::assertStringContainsString(self::MSG_SUCCESSFULLY_MIGRATED, $this->commandTester->getDisplay());
+        self::assertStringContainsString(self::MSG_SECRETS_STORED, $this->commandTester->getDisplay());
     }
 
     #[Test]
@@ -788,7 +847,7 @@ final class VaultMigrateFieldCommandTest extends TestCase
         $display = preg_replace(self::WHITESPACE_RUN, ' ', $this->commandTester->getDisplay());
         self::assertIsString($display);
         self::assertStringContainsString(self::FIRST_ROW_SECRET . $stored[0] . ' stored, field not updated: write failed', $display);
-        self::assertMatchesRegularExpression('/Successfully migrated\s+1\b/', $display);
+        self::assertMatchesRegularExpression('/Secrets stored\s+1\b/', $display);
         self::assertMatchesRegularExpression('/Failed\s+0\b/', $display);
         self::assertSame(1, $exitCode, 'An unwritten field still needs the operator');
     }
@@ -1008,14 +1067,35 @@ final class VaultMigrateFieldCommandTest extends TestCase
     }
 
     /**
+     * The read-back of a written field returns the value the last update
+     * set, cut to $columnLength characters like a column without strict SQL
+     * mode keeps it.
+     *
      * @param array<int, array<string, mixed>> $records
+     * @param int|list<int>                    $affectedRows one count for every update, or one per update in turn
      */
-    private function mockQueryReturnsRecords(array $records, ?Throwable $writeFailure = null, int $affectedRows = 1): void
-    {
+    private function mockQueryReturnsRecords(
+        array $records,
+        ?Throwable $writeFailure = null,
+        int|array $affectedRows = 1,
+        ?int $columnLength = null,
+    ): void {
         $writtenColumns  = $this->writtenColumns;
         $boundParameters = $this->boundParameters;
         $result          = $this->createStub(Result::class);
         $result->method('fetchAllAssociative')->willReturn($records);
+        $result->method('fetchFirstColumn')->willReturnCallback(
+            static function () use ($writtenColumns, $columnLength): array {
+                $written = $writtenColumns->getArrayCopy();
+                if ($written === []) {
+                    return [];
+                }
+
+                $value = end($written)[1];
+
+                return [is_string($value) && $columnLength !== null ? substr($value, 0, $columnLength) : $value];
+            },
+        );
 
         $expressionBuilder = $this->createStub(ExpressionBuilder::class);
         $expressionBuilder->method('neq')->willReturn('field != ""');
@@ -1047,6 +1127,8 @@ final class VaultMigrateFieldCommandTest extends TestCase
         );
         if ($writeFailure instanceof Throwable) {
             $queryBuilder->method('executeStatement')->willThrowException($writeFailure);
+        } elseif (is_array($affectedRows)) {
+            $queryBuilder->method('executeStatement')->willReturn(...$affectedRows);
         } else {
             $queryBuilder->method('executeStatement')->willReturn($affectedRows);
         }

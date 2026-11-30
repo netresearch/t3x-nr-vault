@@ -217,7 +217,7 @@ final class VaultMigrateFieldCommand extends Command
         $io->section('Migration Summary');
         $io->definitionList(
             ['Total records' => $totalRecords],
-            ['Successfully migrated' => $migrated],
+            ['Secrets stored' => $migrated],
             ['Failed' => $failed],
             ['Stored, field not updated' => $notWritten],
         );
@@ -383,7 +383,7 @@ final class VaultMigrateFieldCommand extends Command
         try {
             $written = $this->replaceFieldValue($table, $field, $uidField, $uid, $value, $identifier);
             if ($written === 1) {
-                return null;
+                return $this->confirmIdentifierWritten($table, $field, $uidField, $uid, $value, $identifier);
             }
 
             $reason = 'the record changed since it was read';
@@ -398,6 +398,82 @@ final class VaultMigrateFieldCommand extends Command
         }
 
         return sprintf('UID %s: secret %s stored, field not updated: %s', $uid, $identifier, $reason);
+    }
+
+    /**
+     * Read the written field back. Without strict SQL mode, MySQL and
+     * MariaDB cut a value longer than the column and still count the row as
+     * written: the field would hold a broken reference and no longer the
+     * plaintext. Such a field gets the value back that was read.
+     *
+     * A non-unique --uid-field also reads rows the write did not match. The
+     * write succeeded when one of them holds the identifier; only a cut
+     * identifier is written back, never the value of another row.
+     */
+    private function confirmIdentifierWritten(
+        string $table,
+        string $field,
+        string $uidField,
+        int|string $uid,
+        #[SensitiveParameter]
+        string $value,
+        string $identifier,
+    ): ?string {
+        $report = sprintf('UID %s: secret %s stored, field not updated: ', $uid, $identifier);
+
+        try {
+            $readBack = $this->fieldValues($table, $field, $uidField, $uid);
+        } catch (DbalException $e) {
+            return $report . 'the field could not be read back, check whether it holds the identifier: ' . $e->getMessage();
+        }
+
+        foreach ($readBack as $read) {
+            if (is_string($read) && hash_equals($identifier, $read)) {
+                return null;
+            }
+        }
+
+        $cut = array_values(array_filter(
+            $readBack,
+            static fn (mixed $read): bool => is_string($read) && $read !== '' && str_starts_with($identifier, $read),
+        ));
+
+        $restored = 0;
+        $failure  = 'the written row is not the only one that holds a part of the identifier';
+        if (count($cut) === 1) {
+            try {
+                $restored = $this->replaceFieldValue($table, $field, $uidField, $uid, $cut[0], $value);
+                $failure  = 'the field changed in between';
+            } catch (DbalException $e) {
+                $failure = $e->getMessage();
+            }
+        }
+
+        $reason = 'the column did not keep the full identifier';
+        if ($restored !== 1) {
+            $reason .= sprintf('; restoring the value failed (%s), the secret holds it', $failure);
+        }
+
+        return $report . $reason;
+    }
+
+    /**
+     * The field values of every row with this uid, hidden and
+     * time-scheduled rows included, like the write reaches them.
+     *
+     * @return list<mixed>
+     */
+    private function fieldValues(string $table, string $field, string $uidField, int|string $uid): array
+    {
+        $queryBuilder = $this->connectionPool->getQueryBuilderForTable($table);
+        $queryBuilder->getRestrictions()->removeAll();
+
+        return $queryBuilder
+            ->select($field)
+            ->from($table)
+            ->where($queryBuilder->expr()->eq($uidField, $queryBuilder->createNamedParameter($uid)))
+            ->executeQuery()
+            ->fetchFirstColumn();
     }
 
     /**

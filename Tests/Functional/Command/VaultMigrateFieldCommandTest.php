@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace Netresearch\NrVault\Tests\Functional\Command;
 
+use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Doctrine\DBAL\Schema\Table;
 use Doctrine\DBAL\Types\Types;
 use Netresearch\NrVault\Audit\AuditLogServiceInterface;
@@ -39,6 +40,9 @@ final class VaultMigrateFieldCommandTest extends AbstractVaultFunctionalTestCase
     private const FIXTURE_TABLE = 'tx_nrvault_test_migrate_field';
 
     private const FIXTURE_COLUMN = 'api_key';
+
+    /** A column shorter than the 36 characters of an identifier. */
+    private const SHORT_COLUMN = 'short_key';
 
     protected ?string $backendUserFixture = __DIR__ . '/../Fixtures/Users/be_users.csv';
 
@@ -245,9 +249,77 @@ final class VaultMigrateFieldCommandTest extends AbstractVaultFunctionalTestCase
     }
 
     /**
-     * A table with the soft delete and enable columns of a TCA table, so the
-     * default query restrictions apply to it.
+     * Without strict SQL mode, MySQL and MariaDB cut an identifier that is
+     * longer than the column and still count the row as written. The field
+     * gets its plaintext back, the row is reported with its identifier, and
+     * the run fails.
      */
+    #[Test]
+    public function aColumnThatCutsTheIdentifierGetsItsValueBack(): void
+    {
+        $this->createFixtureTable();
+        $connection = $this->get(ConnectionPool::class)->getConnectionForTable(self::FIXTURE_TABLE);
+        if (!$connection->getDatabasePlatform() instanceof AbstractMySQLPlatform) {
+            self::markTestSkipped('Only MySQL and MariaDB cut a value that is too long instead of failing the write.');
+        }
+
+        $connection->insert(self::FIXTURE_TABLE, ['uid' => 1, self::SHORT_COLUMN => 'short-plaintext']);
+        $sqlMode = $connection->executeQuery('SELECT @@SESSION.sql_mode')->fetchOne();
+        self::assertIsString($sqlMode);
+        $connection->executeStatement("SET SESSION sql_mode = ''");
+
+        try {
+            $tester = new CommandTester($this->get(VaultMigrateFieldCommand::class));
+            $tester->setInputs(['yes']);
+            $exitCode = $tester->execute(['table' => self::FIXTURE_TABLE, 'field' => self::SHORT_COLUMN]);
+        } finally {
+            $connection->executeStatement('SET SESSION sql_mode = ' . $connection->quote($sqlMode));
+        }
+
+        self::assertSame(1, $exitCode, $tester->getDisplay());
+        self::assertSame('short-plaintext', $connection->select([self::SHORT_COLUMN], self::FIXTURE_TABLE, ['uid' => 1])->fetchOne());
+        self::assertStringContainsString(
+            'stored, field not updated: the column did not keep the full identifier',
+            (string) preg_replace('/\s+/', ' ', $tester->getDisplay()),
+        );
+
+        $vaultService = $this->get(VaultServiceInterface::class);
+        $secrets      = $vaultService->list();
+        self::assertCount(1, $secrets);
+        self::assertSame('short-plaintext', $vaultService->retrieve($secrets[0]->identifier));
+        $vaultService->delete($secrets[0]->identifier, 'test cleanup');
+    }
+
+    /**
+     * Rows that share a --uid-field value but hold different plaintext: each
+     * write matches one row, and reading the field back by that value also
+     * returns the other row. Both are migrated.
+     */
+    #[Test]
+    public function rowsThatShareTheUidFieldValueWithDifferentValuesAreMigrated(): void
+    {
+        $this->createFixtureTable();
+        $connection = $this->get(ConnectionPool::class)->getConnectionForTable(self::FIXTURE_TABLE);
+        $connection->insert(self::FIXTURE_TABLE, ['uid' => 1, 'legacy_id' => 'customer-A', self::FIXTURE_COLUMN => 'first-plaintext']);
+        $connection->insert(self::FIXTURE_TABLE, ['uid' => 2, 'legacy_id' => 'customer-A', self::FIXTURE_COLUMN => 'second-plaintext']);
+
+        $tester = new CommandTester($this->get(VaultMigrateFieldCommand::class));
+        $tester->setInputs(['yes']);
+
+        $exitCode = $tester->execute(['table' => self::FIXTURE_TABLE, 'field' => self::FIXTURE_COLUMN, '--uid-field' => 'legacy_id']);
+
+        self::assertSame(0, $exitCode, $tester->getDisplay());
+        $vaultService = $this->get(VaultServiceInterface::class);
+        $values       = [];
+        foreach ($connection->select([self::FIXTURE_COLUMN], self::FIXTURE_TABLE, [], [], ['uid' => 'ASC'])->fetchFirstColumn() as $identifier) {
+            self::assertIsString($identifier);
+            $values[] = $vaultService->retrieve($identifier);
+            $vaultService->delete($identifier, 'test cleanup');
+        }
+
+        self::assertSame(['first-plaintext', 'second-plaintext'], $values);
+    }
+
     /**
      * A `%vault(...)%` reference is no plaintext: the frontend expands it.
      * Writing an identifier over it would break the reference and store its
@@ -300,6 +372,10 @@ final class VaultMigrateFieldCommandTest extends AbstractVaultFunctionalTestCase
         return $byUid;
     }
 
+    /**
+     * A table with the soft delete and enable columns of a TCA table, so the
+     * default query restrictions apply to it.
+     */
     private function createFixtureTable(): void
     {
         $schemaManager = $this->get(ConnectionPool::class)
@@ -316,6 +392,7 @@ final class VaultMigrateFieldCommandTest extends AbstractVaultFunctionalTestCase
         $table->addColumn('starttime', Types::INTEGER, ['default' => 0]);
         $table->addColumn('endtime', Types::INTEGER, ['default' => 0]);
         $table->addColumn(self::FIXTURE_COLUMN, Types::TEXT, ['notnull' => false]);
+        $table->addColumn(self::SHORT_COLUMN, Types::STRING, ['length' => 20, 'notnull' => false]);
         $table->addUniqueIndex(['uid']);
 
         $schemaManager->createTable($table);
