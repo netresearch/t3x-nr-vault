@@ -9,6 +9,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.13.0] - 2026-11-30
+
+### Upgrading from 1.12
+
+- `vault:cleanup-orphans` in a cron job, CI or any other run without input: add `--force`. Without it, a run that finds orphaned secrets now deletes nothing and exits with 1; before, it printed "Cleanup cancelled" and exited 0 (#588).
+- `vault:migrate-field --clear-source`: drop the option. It has no effect, because the field now holds the vault identifier after the migration (#591).
+- Workspaces: editors can no longer rotate, clear or retype an existing secret on a workspace version; the save shows an error for that field. Change such a secret in the live workspace (#589, #614).
+
+### Changed
+
+- `Build/Scripts/verify-harness.sh` is re-synced with the agent-harness skill's current `verify-harness.sh`. Level 3 now also reports a missing `.harness/checkpoints.yml` (a warning) and counts an enabled `captainhook/hook-installer` plugin as git-hook auto-setup.
+
+### Deprecated
+
+- `vault:migrate-field --clear-source` has no effect and prints a deprecation warning: the field holds the vault identifier after the migration (#591).
+
+### Fixed
+
+- `vault:cleanup-orphans` has a `--force` (`-f`) option that deletes without the confirmation prompt. A run that could not answer the prompt (`-n`, or cron and CI with no input) used to take its default "no", print "Cleanup cancelled" and exit 0. Without `--force`, a live run that finds orphaned secrets now deletes nothing, says why and exits with 1; dry runs and runs that find nothing still exit 0 (#588).
+- `vault:migrate-field` writes the identifier of each stored secret into the field, as the documentation describes. It used to leave the plaintext in the field, or empty it with `--clear-source`, so nothing referenced the new secret. The write applies only while the field still holds the value that was read, compared under the column's collation; a row edited in between, one whose write fails, or one whose column does not keep the full identifier (MySQL or MariaDB without strict SQL mode; the field then gets its value back) is reported as `secret <identifier> stored, field not updated` and the command exits with 1. With `--force`, a field that holds the identifier of an existing secret (disabled or unreadable included) is left unchanged and reported, instead of being replaced by a new secret holding that identifier. A field that holds a `%vault(...)%` reference is not migrated (#591).
+- A second run of the migration module over a migrated column skips the rows that hold the identifier the pattern gives them, and counts them as skipped. The default pattern `{table}__{column}__{uid}` is no format the identifier check recognises, so such rows were taken as plaintext: since 1.12.0 they failed with "Identifier already in use", before that the secret was overwritten with its own identifier (#594).
+- The migration module, its scan and `vault:migrate-field` read hidden records and records outside their start or end time. They used the default query restrictions, so those records kept their plaintext while the column was reported as migrated, and the scan did not count them. Soft-deleted records stay out, as `vault:migrate-field` already excluded them (#595).
+- The security mutation ratchet measures its score again. Since the PHPUnit baseline was added on 2026-11-19, every mutant's test run executed no tests and counted as killed, so the gate read 100 % and checked nothing. Infection now passes the baseline to PHPUnit itself, and the ratchet job fails when a killed mutant's test run executed no tests ([#611](https://github.com/netresearch/t3x-nr-vault/issues/611)).
+- Deleting a record in a workspace no longer deletes the live record's vault secret. In a workspace core only turns the record's version into a delete placeholder, so the live record and its secret stay until the deletion is published; publishing soft-deletes the live record, which keeps its secret for a restore from the recycler, as after a cascaded delete. A record that exists only in the workspace is discarded by the delete, and its secret is deleted with it after the same delete check as a live delete, so a refused secret delete keeps the record. A table without workspace support is deleted live in a workspace that allows it, and its record's secret is deleted at once as before (#590). FlexForm vault fields are not covered (#604).
+- The first save of a live record in a workspace stores the secret entered in a vault field. Before, the hook registered the secret under the live uid while core wrote, and reported, the new workspace version under its own uid, so the version received an identifier with no secret behind it (#582).
+- A secret the live record holds can no longer be changed through its vault field in a workspace (a delete in a workspace is #590): a rotate, clear or retype of it on a workspace version is refused with an error, and the record's other fields are saved. Before, the save rotated or deleted the live record's secret at once, before anything was published (#589). A new secret, where the live record has none, is still stored for the version and goes live on publish. Publishing keeps a secret the live record holds, also when the version was created before the live record got it. FlexForm vault fields are not covered yet (#604); changing an existing secret in a workspace is planned in #614.
+
 ## [1.12.0] - 2026-11-29
 
 ### Upgrading from 1.11
@@ -2444,7 +2471,8 @@ upgrading.
 - Constructor property promotion
 - Modern PHP 8.x patterns (match, named arguments, attributes)
 
-[Unreleased]: https://github.com/netresearch/t3x-nr-vault/compare/v1.12.0...HEAD
+[Unreleased]: https://github.com/netresearch/t3x-nr-vault/compare/v1.13.0...HEAD
+[1.13.0]: https://github.com/netresearch/t3x-nr-vault/compare/v1.12.0...v1.13.0
 [1.12.0]: https://github.com/netresearch/t3x-nr-vault/compare/v1.11.0...v1.12.0
 [1.11.0]: https://github.com/netresearch/t3x-nr-vault/compare/v1.10.0...v1.11.0
 [1.10.0]: https://github.com/netresearch/t3x-nr-vault/compare/v1.9.1...v1.10.0
