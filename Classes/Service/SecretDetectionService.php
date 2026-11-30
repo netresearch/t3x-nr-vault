@@ -26,6 +26,9 @@ use TYPO3\CMS\Core\Configuration\Exception\ExtensionConfigurationExtensionNotCon
 use TYPO3\CMS\Core\Configuration\Exception\ExtensionConfigurationPathDoesNotExistException;
 use TYPO3\CMS\Core\Configuration\ExtensionConfiguration;
 use TYPO3\CMS\Core\Database\ConnectionPool;
+use TYPO3\CMS\Core\Database\Query\Restriction\EndTimeRestriction;
+use TYPO3\CMS\Core\Database\Query\Restriction\HiddenRestriction;
+use TYPO3\CMS\Core\Database\Query\Restriction\StartTimeRestriction;
 use TYPO3\CMS\Core\Package\PackageManager;
 
 use function count;
@@ -268,7 +271,13 @@ final class SecretDetectionService implements SecretDetectionServiceInterface
     private function analyzeTableColumn(string $tableName, string $columnName): void
     {
         try {
+            // Hidden and time-scheduled rows count, as the migration module
+            // migrates them; soft-deleted rows do not (#595).
             $queryBuilder = $this->connectionPool->getQueryBuilderForTable($tableName);
+            $restrictions = $queryBuilder->getRestrictions();
+            $restrictions->removeByType(HiddenRestriction::class);
+            $restrictions->removeByType(StartTimeRestriction::class);
+            $restrictions->removeByType(EndTimeRestriction::class);
 
             // Count non-empty values
             $count = $queryBuilder
@@ -283,13 +292,22 @@ final class SecretDetectionService implements SecretDetectionServiceInterface
 
             if ($count > 0) {
                 // Check if values look encrypted (vault identifiers or encrypted blobs)
-                $sampleQuery = $this->connectionPool->getQueryBuilderForTable($tableName);
-                $samples     = $sampleQuery
+                $sampleQuery  = $this->connectionPool->getQueryBuilderForTable($tableName);
+                $restrictions = $sampleQuery->getRestrictions();
+                $restrictions->removeByType(HiddenRestriction::class);
+                $restrictions->removeByType(StartTimeRestriction::class);
+                $restrictions->removeByType(EndTimeRestriction::class);
+                $samples = $sampleQuery
                     ->select($columnName)
                     ->from($tableName)
                     ->where(
                         $sampleQuery->expr()->isNotNull($columnName),
                         $sampleQuery->expr()->neq($columnName, $sampleQuery->createNamedParameter('')),
+                        // Values shaped like a UUID v7 identifier, the filter
+                        // vault:migrate-field uses, would fill the sample
+                        // without counting: hidden rows that hold identifiers
+                        // must not hide a visible row's plaintext.
+                        $sampleQuery->expr()->notLike($columnName, $sampleQuery->createNamedParameter('________-____-7___-____-____________')),
                     )
                     ->setMaxResults(5)
                     ->executeQuery()

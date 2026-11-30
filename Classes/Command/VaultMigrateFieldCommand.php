@@ -25,6 +25,9 @@ use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
 use TYPO3\CMS\Core\Database\ConnectionPool;
+use TYPO3\CMS\Core\Database\Query\Restriction\EndTimeRestriction;
+use TYPO3\CMS\Core\Database\Query\Restriction\HiddenRestriction;
+use TYPO3\CMS\Core\Database\Query\Restriction\StartTimeRestriction;
 
 use function array_slice;
 use function assert;
@@ -411,7 +414,13 @@ final class VaultMigrateFieldCommand extends Command
         ?string $whereClause,
         bool $force,
     ): array {
+        // Hidden and time-scheduled records hold plaintext too (#595); only
+        // soft-deleted ones stay out, through TCA and the check below.
         $queryBuilder = $this->connectionPool->getQueryBuilderForTable($table);
+        $restrictions = $queryBuilder->getRestrictions();
+        $restrictions->removeByType(HiddenRestriction::class);
+        $restrictions->removeByType(StartTimeRestriction::class);
+        $restrictions->removeByType(EndTimeRestriction::class);
         $queryBuilder
             ->select($uidField, $field)
             ->from($table)

@@ -14,6 +14,8 @@ use Doctrine\DBAL\Types\Types;
 use Netresearch\NrVault\Audit\AuditLogServiceInterface;
 use Netresearch\NrVault\Controller\MigrationController;
 use Netresearch\NrVault\Domain\Dto\MigrationResult;
+use Netresearch\NrVault\Service\Detection\DatabaseSecretFinding;
+use Netresearch\NrVault\Service\SecretDetectionService;
 use Netresearch\NrVault\Service\SecretDetectionServiceInterface;
 use Netresearch\NrVault\Service\VaultServiceInterface;
 use Netresearch\NrVault\Tests\Functional\AbstractVaultFunctionalTestCase;
@@ -21,7 +23,11 @@ use Netresearch\NrVault\Utility\IdentifierValidator;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use ReflectionClass;
+use TYPO3\CMS\Core\Database\Connection;
 use TYPO3\CMS\Core\Database\ConnectionPool;
+use TYPO3\CMS\Core\Schema\TcaSchemaFactory;
+
+use function is_array;
 
 /**
  * Functional tests for MigrationController.
@@ -30,6 +36,7 @@ use TYPO3\CMS\Core\Database\ConnectionPool;
  * These tests verify that the controller's dependencies are properly configured.
  */
 #[CoversClass(MigrationController::class)]
+#[CoversClass(SecretDetectionService::class)]
 final class MigrationControllerTest extends AbstractVaultFunctionalTestCase
 {
     private const FIXTURE_TABLE = 'tx_nrvault_test_migration';
@@ -58,6 +65,15 @@ final class MigrationControllerTest extends AbstractVaultFunctionalTestCase
             }
         } finally {
             try {
+                $tca = $GLOBALS['TCA'] ?? null;
+                if (is_array($tca) && isset($tca[self::FIXTURE_TABLE])) {
+                    unset($tca[self::FIXTURE_TABLE]);
+                    $GLOBALS['TCA'] = $tca;
+
+                    /** @phpstan-ignore method.internal */
+                    $this->get(TcaSchemaFactory::class)->rebuild($tca);
+                }
+
                 if (isset($GLOBALS['TYPO3_CONF_VARS'])) {
                     $schemaManager = $this->get(ConnectionPool::class)
                         ->getConnectionForTable(self::FIXTURE_TABLE)
@@ -378,6 +394,104 @@ final class MigrationControllerTest extends AbstractVaultFunctionalTestCase
     }
 
     /**
+     * The wizard migrates hidden and time-scheduled rows (#595): it used to
+     * read with the default restrictions, so only the visible row was
+     * migrated and the others kept their plaintext without a failure or a
+     * skip. A soft-deleted row stays out and keeps its value.
+     */
+    #[Test]
+    public function migrateColumnMigratesHiddenAndTimeScheduledRows(): void
+    {
+        $this->createMigrationFixtureTable();
+        $this->registerFixtureTca();
+        $connection = $this->get(ConnectionPool::class)->getConnectionForTable(self::FIXTURE_TABLE);
+        $now        = time();
+        $rows       = [
+            'visible'         => [],
+            'hidden'          => ['hidden' => 1],
+            'ended'           => ['endtime' => $now - 86400],
+            'not yet started' => ['starttime' => $now + 86400],
+            'soft-deleted'    => ['deleted' => 1],
+        ];
+        $uids = [];
+        foreach ($rows as $name => $flags) {
+            $connection->insert(self::FIXTURE_TABLE, [self::FIXTURE_COLUMN => 'plain-' . $name] + $flags);
+            $uids[$name] = (int) $connection->lastInsertId();
+        }
+
+        $result = $this->invokeMigrateColumn(self::FIXTURE_TABLE, self::FIXTURE_COLUMN, 'rows_{uid}');
+
+        self::assertSame([4, 0, 0], [$result->migrated, $result->skipped, $result->failed], (string) $result->error);
+        $vaultService = $this->get(VaultServiceInterface::class);
+        foreach (['visible', 'hidden', 'ended', 'not yet started'] as $name) {
+            $identifier = 'rows_' . $uids[$name];
+            self::assertSame($identifier, $this->fixtureValue($uids[$name]), $name . ' row holds its identifier');
+            self::assertSame('plain-' . $name, $vaultService->retrieve($identifier), $name . ' row value is in the vault');
+        }
+
+        self::assertSame('plain-soft-deleted', $this->fixtureValue($uids['soft-deleted']), 'A soft-deleted row is left alone');
+        self::assertFalse($vaultService->exists('rows_' . $uids['soft-deleted']));
+
+        $metadataJson = $this->get(ConnectionPool::class)->getConnectionForTable('tx_nrvault_secret')
+            ->select(['metadata'], 'tx_nrvault_secret', ['identifier' => 'rows_' . $uids['hidden']])
+            ->fetchOne();
+        self::assertIsString($metadataJson);
+        self::assertSame(
+            ['source' => 'migration', 'table' => self::FIXTURE_TABLE, 'field' => self::FIXTURE_COLUMN, 'uid' => $uids['hidden']],
+            json_decode($metadataJson, true),
+            'The hidden row gets its record link',
+        );
+
+        foreach (['visible', 'hidden', 'ended', 'not yet started'] as $name) {
+            $vaultService->delete('rows_' . $uids[$name], self::CLEANUP_REASON);
+        }
+    }
+
+    /**
+     * The scan counts the rows the wizard migrates: a hidden row counts, a
+     * soft-deleted one does not (#595). `second_secret` is the fixture
+     * column whose name the scan treats as a secret column.
+     */
+    #[Test]
+    public function theScanCountsHiddenRowsButNotSoftDeletedOnes(): void
+    {
+        $this->createMigrationFixtureTable();
+        $this->registerFixtureTca();
+        $connection = $this->get(ConnectionPool::class)->getConnectionForTable(self::FIXTURE_TABLE);
+        $connection->insert(self::FIXTURE_TABLE, [self::SECOND_COLUMN => 'visible-plaintext']);
+        $connection->insert(self::FIXTURE_TABLE, [self::SECOND_COLUMN => 'hidden-plaintext', 'hidden' => 1]);
+        $connection->insert(self::FIXTURE_TABLE, [self::SECOND_COLUMN => 'deleted-plaintext', 'deleted' => 1]);
+
+        $findings = $this->get(SecretDetectionServiceInterface::class)->scan();
+
+        $finding = $findings['database:' . self::FIXTURE_TABLE . '.' . self::SECOND_COLUMN] ?? null;
+        self::assertInstanceOf(DatabaseSecretFinding::class, $finding);
+        self::assertSame(2, $finding->recordCount);
+    }
+
+    /**
+     * The scan judges a column by a sample of five values. Hidden rows now
+     * count, so five hidden rows holding identifiers must not fill the
+     * sample and hide the plaintext of a visible row.
+     */
+    #[Test]
+    public function identifiersInHiddenRowsDoNotHidePlaintextFromTheScan(): void
+    {
+        $this->createMigrationFixtureTable();
+        $this->registerFixtureTca();
+        $connection = $this->get(ConnectionPool::class)->getConnectionForTable(self::FIXTURE_TABLE);
+        for ($i = 0; $i < 5; ++$i) {
+            $connection->insert(self::FIXTURE_TABLE, [self::SECOND_COLUMN => IdentifierValidator::generateUuid(), 'hidden' => 1]);
+        }
+
+        $connection->insert(self::FIXTURE_TABLE, [self::SECOND_COLUMN => 'visible-plaintext']);
+
+        $findings = $this->get(SecretDetectionServiceInterface::class)->scan();
+
+        self::assertArrayHasKey('database:' . self::FIXTURE_TABLE . '.' . self::SECOND_COLUMN, $findings);
+    }
+
+    /**
      * Invoke the private `MigrationController::migrateColumn()` via reflection.
      * The full backend-module render path (`handleRequest`/`configureAction`)
      * needs a module routing attribute on the request that functional tests do
@@ -413,8 +527,57 @@ final class MigrationControllerTest extends AbstractVaultFunctionalTestCase
         $table->addColumn('uid', Types::INTEGER, ['autoincrement' => true, 'unsigned' => true]);
         $table->addColumn(self::FIXTURE_COLUMN, Types::TEXT, ['notnull' => false]);
         $table->addColumn(self::SECOND_COLUMN, Types::TEXT, ['notnull' => false]);
+        $table->addColumn('deleted', Types::SMALLINT, ['default' => 0]);
+        $table->addColumn('hidden', Types::SMALLINT, ['default' => 0]);
+        $table->addColumn('starttime', Types::INTEGER, ['default' => 0]);
+        $table->addColumn('endtime', Types::INTEGER, ['default' => 0]);
         $table->setPrimaryKey(['uid']);
 
         $schemaManager->createTable($table);
+    }
+
+    /**
+     * Give the fixture table the soft delete and enable columns of a TCA
+     * table, so the default query restrictions apply to it. tearDown()
+     * removes it again.
+     */
+    private function registerFixtureTca(): void
+    {
+        $tca = $GLOBALS['TCA'] ?? null;
+        self::assertIsArray($tca);
+        $tca[self::FIXTURE_TABLE] = [
+            'ctrl' => [
+                'title'         => self::FIXTURE_TABLE,
+                'delete'        => 'deleted',
+                'enablecolumns' => ['disabled' => 'hidden', 'starttime' => 'starttime', 'endtime' => 'endtime'],
+            ],
+            'columns' => [
+                self::FIXTURE_COLUMN => ['config' => ['type' => 'input']],
+                'hidden'             => ['config' => ['type' => 'check']],
+                'starttime'          => ['config' => ['type' => 'datetime']],
+                'endtime'            => ['config' => ['type' => 'datetime']],
+            ],
+        ];
+        $GLOBALS['TCA'] = $tca;
+
+        /** @phpstan-ignore method.internal */
+        $this->get(TcaSchemaFactory::class)->rebuild($tca);
+    }
+
+    /**
+     * The fixture column of one row, hidden and soft-deleted rows included:
+     * Connection::select() applies the default restrictions.
+     */
+    private function fixtureValue(int $uid): mixed
+    {
+        $queryBuilder = $this->get(ConnectionPool::class)->getQueryBuilderForTable(self::FIXTURE_TABLE);
+        $queryBuilder->getRestrictions()->removeAll();
+
+        return $queryBuilder
+            ->select(self::FIXTURE_COLUMN)
+            ->from(self::FIXTURE_TABLE)
+            ->where($queryBuilder->expr()->eq('uid', $queryBuilder->createNamedParameter($uid, Connection::PARAM_INT)))
+            ->executeQuery()
+            ->fetchOne();
     }
 }
