@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace Netresearch\NrVault\Tests\Unit\Command;
 
+use ArrayObject;
 use Doctrine\DBAL\Exception\InvalidArgumentException as DbalInvalidArgumentException;
 use Doctrine\DBAL\Result;
 use Doctrine\DBAL\Schema\AbstractSchemaManager;
@@ -17,16 +18,18 @@ use Doctrine\DBAL\Types\Type;
 use Doctrine\DBAL\Types\Types;
 use Netresearch\NrVault\Command\VaultMigrateFieldCommand;
 use Netresearch\NrVault\Domain\Dto\SecretRecordLink;
+use Netresearch\NrVault\Exception\AccessDeniedException;
+use Netresearch\NrVault\Exception\SecretNotFoundException;
 use Netresearch\NrVault\Exception\VaultException;
 use Netresearch\NrVault\Hook\RecordLinkFactoryInterface;
 use Netresearch\NrVault\Service\VaultServiceInterface;
+use Netresearch\NrVault\Tests\Unit\Fixtures\SecretFixtureBuilder;
 use Netresearch\NrVault\Tests\Unit\TestCase;
 use Netresearch\NrVault\Utility\IdentifierValidator;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\MockObject\MockObject;
-use stdClass;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Tester\CommandTester;
 use Throwable;
@@ -36,7 +39,9 @@ use TYPO3\CMS\Core\Database\Query\Expression\ExpressionBuilder;
 use TYPO3\CMS\Core\Database\Query\QueryBuilder;
 
 use function array_keys;
+use function count;
 use function is_int;
+use function is_string;
 use function sprintf;
 
 /**
@@ -49,7 +54,14 @@ use function sprintf;
 #[CoversClass(VaultMigrateFieldCommand::class)]
 final class VaultMigrateFieldCommandTest extends TestCase
 {
-    private const MSG_SUCCESSFULLY_MIGRATED = 'Successfully migrated';
+    private const MSG_SECRETS_STORED = 'Secrets stored';
+
+    private const WHITESPACE_RUN = '/\s+/';
+
+    private const FIRST_ROW_SECRET = 'UID 1: secret ';
+
+    /** A value in the format of a vault identifier. */
+    private const IDENTIFIER_LIKE_VALUE = '01937b6e-4b6c-7abc-8def-0123456789ab';
 
     private VaultServiceInterface $vaultService;
 
@@ -59,9 +71,26 @@ final class VaultMigrateFieldCommandTest extends TestCase
 
     private CommandTester $commandTester;
 
+    /**
+     * The column/value pairs every update of the stubbed query builder set.
+     *
+     * @var ArrayObject<int, array{string, mixed}>
+     */
+    private ArrayObject $writtenColumns;
+
+    /**
+     * Every value the stubbed query builder bound as a parameter.
+     *
+     * @var ArrayObject<int, mixed>
+     */
+    private ArrayObject $boundParameters;
+
     protected function setUp(): void
     {
         parent::setUp();
+
+        $this->writtenColumns  = new ArrayObject();
+        $this->boundParameters = new ArrayObject();
 
         $this->vaultService   = $this->createStub(VaultServiceInterface::class);
         $this->connectionPool = $this->createStub(ConnectionPool::class);
@@ -199,7 +228,7 @@ final class VaultMigrateFieldCommandTest extends TestCase
         ]);
 
         self::assertSame(0, $exitCode);
-        self::assertStringContainsString(self::MSG_SUCCESSFULLY_MIGRATED, $this->commandTester->getDisplay());
+        self::assertStringContainsString(self::MSG_SECRETS_STORED, $this->commandTester->getDisplay());
         // Use the canonical validator instead of an ad-hoc regex so the test
         // stays aligned with production's definition of "valid UUID v7".
         self::assertIsString($capturedIdentifier);
@@ -254,7 +283,7 @@ final class VaultMigrateFieldCommandTest extends TestCase
         self::assertStringContainsString('Storage failed', $display);
         // Stronger assertions: summary counts must reflect the failure.
         self::assertMatchesRegularExpression('/Total records\s*\|?\s*1/', $display);
-        self::assertMatchesRegularExpression('/Successfully migrated\s*\|?\s*0/', $display);
+        self::assertMatchesRegularExpression('/Secrets stored\s*\|?\s*0/', $display);
         self::assertMatchesRegularExpression('/Failed\s*\|?\s*1/', $display);
     }
 
@@ -301,7 +330,7 @@ final class VaultMigrateFieldCommandTest extends TestCase
         ]);
 
         self::assertSame(0, $exitCode);
-        self::assertStringContainsString(self::MSG_SUCCESSFULLY_MIGRATED, $this->commandTester->getDisplay());
+        self::assertStringContainsString(self::MSG_SECRETS_STORED, $this->commandTester->getDisplay());
     }
 
     #[Test]
@@ -345,53 +374,217 @@ final class VaultMigrateFieldCommandTest extends TestCase
         self::assertStringContainsString('Total records', $display);
     }
 
+    /**
+     * The field holds the vault identifier after the migration (#591). It
+     * used to keep the plaintext, or with --clear-source become empty, and
+     * the new secret was referenced by nothing.
+     */
     #[Test]
-    public function migratesWithClearSourceOption(): void
+    public function writesTheIdentifierIntoTheField(): void
     {
-        $schemaManager = $this->createStub(AbstractSchemaManager::class);
-        $schemaManager->method('tablesExist')->willReturn(true);
-        $schemaManager->method('listTableColumns')->willReturn([
-            'api_key' => $this->createColumn('api_key'),
-        ]);
-
-        $connection = $this->createStub(Connection::class);
-        $connection->method('createSchemaManager')->willReturn($schemaManager);
-
-        $this->connectionPool
-            ->method('getConnectionByName')
-            ->willReturn($connection);
-
-        $result = $this->createStub(Result::class);
-        $result->method('fetchAllAssociative')->willReturn([
+        $stored = $this->captureStoredIdentifiers();
+        $this->mockTableAndFieldExist('api_key');
+        $this->mockQueryReturnsRecords([
             ['uid' => 1, 'api_key' => 'secret123'],
         ]);
 
-        $expressionBuilder = $this->createStub(ExpressionBuilder::class);
-        $expressionBuilder->method('neq')->willReturn('field != ""');
-        $expressionBuilder->method('isNotNull')->willReturn('field IS NOT NULL');
-        $expressionBuilder->method('notLike')->willReturn('field NOT LIKE pattern');
-        $expressionBuilder->method('eq')->willReturn('uid = 1');
+        $this->commandTester->setInputs(['yes']);
+        $exitCode = $this->commandTester->execute([
+            'table' => 'tx_myext_settings',
+            'field' => 'api_key',
+        ]);
 
-        $readQueryBuilder = $this->createStub(QueryBuilder::class);
-        $readQueryBuilder->method('select')->willReturnSelf();
-        $readQueryBuilder->method('from')->willReturnSelf();
-        $readQueryBuilder->method('where')->willReturnSelf();
-        $readQueryBuilder->method('andWhere')->willReturnSelf();
-        $readQueryBuilder->method('expr')->willReturn($expressionBuilder);
-        $readQueryBuilder->method('createNamedParameter')->willReturn(':dcValue1');
-        $readQueryBuilder->method('executeQuery')->willReturn($result);
+        self::assertSame(0, $exitCode, $this->commandTester->getDisplay());
+        self::assertCount(1, $stored);
+        self::assertSame([['api_key', $stored[0]]], $this->writtenColumns->getArrayCopy());
+    }
 
-        $updateQueryBuilder = $this->createStub(QueryBuilder::class);
-        $updateQueryBuilder->method('update')->willReturnSelf();
-        $updateQueryBuilder->method('set')->willReturnSelf();
-        $updateQueryBuilder->method('where')->willReturnSelf();
-        $updateQueryBuilder->method('expr')->willReturn($expressionBuilder);
-        $updateQueryBuilder->method('createNamedParameter')->willReturn(':dcValue2');
-        $updateQueryBuilder->method('executeStatement')->willReturn(1);
+    /**
+     * The write names the value it read, so a record edited after the read
+     * keeps the edit. The plaintext is a bound parameter of that condition.
+     */
+    #[Test]
+    public function theWriteIsConditionalOnTheValueThatWasRead(): void
+    {
+        $this->captureStoredIdentifiers();
+        $this->mockTableAndFieldExist('api_key');
+        $this->mockQueryReturnsRecords([
+            ['uid' => 7, 'api_key' => 'secret123'],
+        ]);
 
-        $this->connectionPool
-            ->method('getQueryBuilderForTable')
-            ->willReturnOnConsecutiveCalls($readQueryBuilder, $updateQueryBuilder);
+        $this->commandTester->setInputs(['yes']);
+        $this->commandTester->execute([
+            'table' => 'tx_myext_settings',
+            'field' => 'api_key',
+        ]);
+
+        self::assertContains('secret123', $this->boundParameters->getArrayCopy());
+        self::assertContains(7, $this->boundParameters->getArrayCopy());
+    }
+
+    /**
+     * A record that changed between the read and the write matches no row.
+     * The secret exists then and nothing references it: the report names
+     * it, and the run fails.
+     */
+    #[Test]
+    public function aRecordThatChangedSinceTheReadIsReportedAsStoredNotWritten(): void
+    {
+        $stored = $this->captureStoredIdentifiers();
+        $this->mockTableAndFieldExist('api_key');
+        $this->mockQueryReturnsRecords([['uid' => 1, 'api_key' => 'first']], null, 0);
+
+        $this->commandTester->setInputs(['yes']);
+        $exitCode = $this->commandTester->execute([
+            'table' => 'tx_myext_settings',
+            'field' => 'api_key',
+        ]);
+
+        $display = preg_replace(self::WHITESPACE_RUN, ' ', $this->commandTester->getDisplay());
+        self::assertIsString($display);
+        self::assertStringContainsString(
+            self::FIRST_ROW_SECRET . $stored[0] . ' stored, field not updated: the record changed since it was read',
+            $display,
+        );
+        self::assertSame(1, $exitCode);
+    }
+
+    /**
+     * A --uid-field column need not be unique. A write that matched several
+     * rows is written back to the value it replaced, so no row references a
+     * secret stored for another one, and the row is reported.
+     */
+    #[Test]
+    public function aWriteThatMatchedSeveralRowsIsUndoneAndReported(): void
+    {
+        $stored = $this->captureStoredIdentifiers();
+        $this->mockTableAndFieldExist('api_key');
+        $this->mockQueryReturnsRecords([['uid' => 1, 'api_key' => 'first']], null, 2);
+
+        $this->commandTester->setInputs(['yes']);
+        $exitCode = $this->commandTester->execute([
+            'table' => 'tx_myext_settings',
+            'field' => 'api_key',
+        ]);
+
+        self::assertSame([['api_key', $stored[0]], ['api_key', 'first']], $this->writtenColumns->getArrayCopy());
+        $display = preg_replace(self::WHITESPACE_RUN, ' ', $this->commandTester->getDisplay());
+        self::assertIsString($display);
+        self::assertStringContainsString(self::FIRST_ROW_SECRET . $stored[0] . ' stored, field not updated: 2 rows hold this UID', $display);
+        self::assertSame(1, $exitCode);
+    }
+
+    /**
+     * Without strict SQL mode, MySQL and MariaDB cut an identifier longer
+     * than the column and count the row as written. The read-back finds the
+     * cut value; the field gets the value back that was read, the row is
+     * reported with its identifier, and the run fails.
+     */
+    #[Test]
+    public function aColumnThatCutsTheIdentifierGetsItsValueBack(): void
+    {
+        $stored = $this->captureStoredIdentifiers();
+        $this->mockTableAndFieldExist('api_key');
+        $this->mockQueryReturnsRecords([['uid' => 1, 'api_key' => 'first']], null, [1, 1], 20);
+
+        $this->commandTester->setInputs(['yes']);
+        $exitCode = $this->commandTester->execute([
+            'table' => 'tx_myext_settings',
+            'field' => 'api_key',
+        ]);
+
+        $identifier = $stored[0];
+        self::assertIsString($identifier);
+        self::assertSame([['api_key', $identifier], ['api_key', 'first']], $this->writtenColumns->getArrayCopy());
+        self::assertContains(substr($identifier, 0, 20), $this->boundParameters->getArrayCopy(), 'The restore names the cut value');
+        $display = preg_replace(self::WHITESPACE_RUN, ' ', $this->commandTester->getDisplay());
+        self::assertIsString($display);
+        self::assertStringContainsString(self::FIRST_ROW_SECRET . $stored[0] . ' stored, field not updated: the column did not keep the full identifier', $display);
+        self::assertStringNotContainsString('restoring the value failed', $display);
+        self::assertMatchesRegularExpression('/Secrets stored\s+1\b/', $display);
+        self::assertMatchesRegularExpression('/Stored, field not updated\s+1\b/', $display);
+        self::assertSame(1, $exitCode);
+    }
+
+    /**
+     * A restore that writes no row leaves the cut identifier in the field;
+     * the report says so, and that the secret holds the value.
+     */
+    #[Test]
+    public function aRestoreThatWritesNoRowIsReported(): void
+    {
+        $stored = $this->captureStoredIdentifiers();
+        $this->mockTableAndFieldExist('api_key');
+        $this->mockQueryReturnsRecords([['uid' => 1, 'api_key' => 'first']], null, [1, 0], 20);
+
+        $this->commandTester->setInputs(['yes']);
+        $exitCode = $this->commandTester->execute([
+            'table' => 'tx_myext_settings',
+            'field' => 'api_key',
+        ]);
+
+        $display = preg_replace(self::WHITESPACE_RUN, ' ', $this->commandTester->getDisplay());
+        self::assertIsString($display);
+        self::assertStringContainsString(
+            self::FIRST_ROW_SECRET . $stored[0] . ' stored, field not updated: the column did not keep the full identifier; restoring the value failed (the field changed in between), the secret holds it',
+            $display,
+        );
+        self::assertSame(1, $exitCode);
+    }
+
+    /**
+     * A --uid-field value that is no number is bound as it is: cast to int,
+     * "customer-A" would name the row with the value 0. The report names it
+     * as it is too.
+     */
+    #[Test]
+    public function aNonNumericUidFieldValueIsWrittenAndReportedAsItIs(): void
+    {
+        $stored = $this->captureStoredIdentifiers();
+        $this->mockTableAndFieldExist('api_key');
+        $this->mockQueryReturnsRecords([['legacy_id' => 'customer-A', 'api_key' => 'first']], null, 0);
+
+        $this->commandTester->setInputs(['yes']);
+        $this->commandTester->execute([
+            'table'       => 'tx_myext_settings',
+            'field'       => 'api_key',
+            '--uid-field' => 'legacy_id',
+        ]);
+
+        self::assertContains('customer-A', $this->boundParameters->getArrayCopy());
+        self::assertNotContains(0, $this->boundParameters->getArrayCopy());
+        $display = preg_replace(self::WHITESPACE_RUN, ' ', $this->commandTester->getDisplay());
+        self::assertIsString($display);
+        self::assertStringContainsString('UID customer-A: secret ' . $stored[0] . ' stored, field not updated', $display);
+    }
+
+    /**
+     * A `%vault(...)%` reference is left out of the selection, with its
+     * wildcards escaped so only the literal wrapper matches.
+     */
+    #[Test]
+    public function theSelectionLeavesOutVaultReferences(): void
+    {
+        $this->mockTableAndFieldExist('api_key');
+        $this->mockQueryReturnsRecords([]);
+
+        $this->commandTester->execute(['table' => 'tx_myext_settings', 'field' => 'api_key', '--force' => true]);
+
+        self::assertContains('\\%vault(%)\\%', $this->boundParameters->getArrayCopy());
+    }
+
+    /**
+     * --clear-source emptied the field after the store. The field holds the
+     * identifier now, so the option has no effect any more and says so.
+     */
+    #[Test]
+    public function clearSourceNoLongerEmptiesTheField(): void
+    {
+        $stored = $this->captureStoredIdentifiers();
+        $this->mockTableAndFieldExist('api_key');
+        $this->mockQueryReturnsRecords([
+            ['uid' => 1, 'api_key' => 'secret123'],
+        ]);
 
         $this->commandTester->setInputs(['yes']);
         $exitCode = $this->commandTester->execute([
@@ -401,7 +594,8 @@ final class VaultMigrateFieldCommandTest extends TestCase
         ]);
 
         self::assertSame(0, $exitCode);
-        self::assertStringContainsString('Source field has been cleared', $this->commandTester->getDisplay());
+        self::assertSame([['api_key', $stored[0]]], $this->writtenColumns->getArrayCopy());
+        self::assertStringContainsString('--clear-source is deprecated', $this->commandTester->getDisplay());
     }
 
     #[Test]
@@ -412,9 +606,13 @@ final class VaultMigrateFieldCommandTest extends TestCase
 
         // With --force, records with UUID v7 values should also be returned
         $this->mockQueryReturnsRecords([
-            ['uid' => 1, 'api_key' => '01234567-89ab-7cde-f012-3456789abcde'],
+            ['uid' => 1, 'api_key' => self::IDENTIFIER_LIKE_VALUE],
         ]);
 
+        // The value only looks like an identifier: no secret has it.
+        $vaultService
+            ->method('getMetadata')
+            ->willThrowException(SecretNotFoundException::forIdentifier(self::IDENTIFIER_LIKE_VALUE));
         $vaultService
             ->expects(self::once())
             ->method('store');
@@ -427,7 +625,57 @@ final class VaultMigrateFieldCommandTest extends TestCase
         ]);
 
         self::assertSame(0, $exitCode);
-        self::assertStringContainsString(self::MSG_SUCCESSFULLY_MIGRATED, $this->commandTester->getDisplay());
+        self::assertStringContainsString(self::MSG_SECRETS_STORED, $this->commandTester->getDisplay());
+    }
+
+    /**
+     * --force re-migrates values that only look like identifiers. A value
+     * that names an existing secret, a disabled one or one the user may not
+     * read included, is a working reference: replacing it would store the
+     * identifier as a new secret and break the record. That row fails, names
+     * the identifier, and nothing is stored or written.
+     *
+     * @return iterable<string, array{0: callable(VaultServiceInterface&MockObject, string): void}>
+     */
+    public static function existingSecretProvider(): iterable
+    {
+        yield 'enabled secret' => [static function (VaultServiceInterface&MockObject $vault, string $id): void {
+            $vault->method('getMetadata')->willReturn(SecretFixtureBuilder::create($id)->buildDetails());
+        }];
+        yield 'disabled secret' => [static function (VaultServiceInterface&MockObject $vault, string $id): void {
+            $vault->method('getMetadata')->willReturn(SecretFixtureBuilder::create($id)->asDisabled()->buildDetails());
+        }];
+        yield 'secret the user may not read' => [static function (VaultServiceInterface&MockObject $vault, string $id): void {
+            $vault->method('getMetadata')->willThrowException(AccessDeniedException::forIdentifier($id, 'insufficient permissions'));
+        }];
+    }
+
+    /**
+     * @param callable(VaultServiceInterface&MockObject, string): void $existing
+     */
+    #[Test]
+    #[DataProvider('existingSecretProvider')]
+    public function forceRefusesAValueThatNamesAnExistingSecret(callable $existing): void
+    {
+        $identifier   = self::IDENTIFIER_LIKE_VALUE;
+        $vaultService = $this->useStrictVaultServiceMock();
+        $this->mockTableAndFieldExist('api_key');
+        $this->mockQueryReturnsRecords([['uid' => 1, 'api_key' => $identifier]]);
+        $existing($vaultService, $identifier);
+        $vaultService->expects(self::never())->method('store');
+
+        $this->commandTester->setInputs(['yes']);
+        $exitCode = $this->commandTester->execute([
+            'table'   => 'tx_myext_settings',
+            'field'   => 'api_key',
+            '--force' => true,
+        ]);
+
+        self::assertSame(1, $exitCode);
+        self::assertSame([], $this->writtenColumns->getArrayCopy(), 'The field stays unchanged');
+        $display = preg_replace(self::WHITESPACE_RUN, ' ', $this->commandTester->getDisplay());
+        self::assertIsString($display);
+        self::assertStringContainsString('UID 1: the field holds the identifier of existing secret ' . $identifier . ', left unchanged', $display);
     }
 
     #[Test]
@@ -449,7 +697,7 @@ final class VaultMigrateFieldCommandTest extends TestCase
         ]);
 
         self::assertSame(0, $exitCode);
-        self::assertStringContainsString(self::MSG_SUCCESSFULLY_MIGRATED, $this->commandTester->getDisplay());
+        self::assertStringContainsString(self::MSG_SECRETS_STORED, $this->commandTester->getDisplay());
     }
 
     #[Test]
@@ -577,51 +825,42 @@ final class VaultMigrateFieldCommandTest extends TestCase
     }
 
     /**
-     * A source field that cannot be cleared after the store is no failed
+     * A field that cannot be written after the store is no failed
      * migration: the vault holds the value. The report names the identifier,
-     * so the operator clears the field instead of re-running, which would
-     * store the value a second time.
+     * so the operator writes it into the field instead of re-running, which
+     * would store the value a second time.
      */
     #[Test]
-    public function aSourceThatCannotBeClearedIsReportedAsStoredWithItsIdentifier(): void
+    public function aFieldThatCannotBeWrittenIsReportedAsStoredWithItsIdentifier(): void
     {
-        $vaultService = $this->useStrictVaultServiceMock();
+        $stored = $this->captureStoredIdentifiers();
         $this->mockTableAndFieldExist('api_key');
         $this->mockQueryReturnsRecords(
             [['uid' => 1, 'api_key' => 'first']],
-            new DbalInvalidArgumentException('clear failed', 1795100302),
-        );
-
-        $stored             = new stdClass();
-        $stored->identifier = null;
-        $vaultService->expects(self::once())->method('store')->willReturnCallback(
-            static function (string $identifier) use ($stored): void {
-                $stored->identifier = $identifier;
-            },
+            new DbalInvalidArgumentException('write failed', 1795100302),
         );
 
         $this->commandTester->setInputs(['yes']);
         $exitCode = $this->commandTester->execute([
-            'table'          => 'tx_myext_settings',
-            'field'          => 'api_key',
-            '--clear-source' => true,
+            'table' => 'tx_myext_settings',
+            'field' => 'api_key',
         ]);
 
-        self::assertIsString($stored->identifier);
-        $display = preg_replace('/\s+/', ' ', $this->commandTester->getDisplay());
+        self::assertCount(1, $stored);
+        $display = preg_replace(self::WHITESPACE_RUN, ' ', $this->commandTester->getDisplay());
         self::assertIsString($display);
-        self::assertStringContainsString('UID 1: secret ' . $stored->identifier . ' stored, source not cleared: clear failed', $display);
-        self::assertMatchesRegularExpression('/Successfully migrated\s+1\b/', $display);
+        self::assertStringContainsString(self::FIRST_ROW_SECRET . $stored[0] . ' stored, field not updated: write failed', $display);
+        self::assertMatchesRegularExpression('/Secrets stored\s+1\b/', $display);
         self::assertMatchesRegularExpression('/Failed\s+0\b/', $display);
-        self::assertSame(1, $exitCode, 'An uncleared source still needs the operator');
+        self::assertSame(1, $exitCode, 'An unwritten field still needs the operator');
     }
 
     /**
-     * Every uncleared row is listed with its identifier, also beyond the ten
-     * errors the summary shows: the operator clears each field by hand.
+     * Every unwritten field is listed with its identifier, also beyond the
+     * ten errors the summary shows: the operator writes each one by hand.
      */
     #[Test]
-    public function everyUnclearedSourceIsListed(): void
+    public function everyUnwrittenFieldIsListed(): void
     {
         $vaultService = $this->useStrictVaultServiceMock();
         $this->mockTableAndFieldExist('api_key');
@@ -630,18 +869,17 @@ final class VaultMigrateFieldCommandTest extends TestCase
             $records[] = ['uid' => $uid, 'api_key' => 'value-' . $uid];
         }
 
-        $this->mockQueryReturnsRecords($records, new DbalInvalidArgumentException('clear failed', 1795100303));
+        $this->mockQueryReturnsRecords($records, new DbalInvalidArgumentException('write failed', 1795100303));
         $vaultService->expects(self::exactly(12))->method('store');
 
         $this->commandTester->setInputs(['yes']);
         $this->commandTester->execute([
-            'table'          => 'tx_myext_settings',
-            'field'          => 'api_key',
-            '--clear-source' => true,
+            'table' => 'tx_myext_settings',
+            'field' => 'api_key',
         ]);
 
         $display = $this->commandTester->getDisplay();
-        self::assertSame(12, substr_count($display, 'stored, source not cleared'));
+        self::assertSame(12, substr_count($display, 'stored, field not updated'));
         self::assertStringContainsString('UID 12: secret ', $display);
         self::assertStringNotContainsString('more errors', $display);
     }
@@ -796,6 +1034,25 @@ final class VaultMigrateFieldCommandTest extends TestCase
         return $mock;
     }
 
+    /**
+     * A strict vault mock that expects exactly one store() and records the
+     * identifier it receives.
+     *
+     * @return ArrayObject<int, string>
+     */
+    private function captureStoredIdentifiers(): ArrayObject
+    {
+        /** @var ArrayObject<int, string> $stored */
+        $stored = new ArrayObject();
+        $this->useStrictVaultServiceMock()->expects(self::once())->method('store')->willReturnCallback(
+            static function (string $identifier) use ($stored): void {
+                $stored[] = $identifier;
+            },
+        );
+
+        return $stored;
+    }
+
     private function mockTableAndFieldExist(string $field): void
     {
         $schemaManager = $this->createStub(AbstractSchemaManager::class);
@@ -813,12 +1070,35 @@ final class VaultMigrateFieldCommandTest extends TestCase
     }
 
     /**
+     * The read-back of a written field returns the value the last update
+     * set, cut to $columnLength characters like a column without strict SQL
+     * mode keeps it.
+     *
      * @param array<int, array<string, mixed>> $records
+     * @param int|list<int>                    $affectedRows one count for every update, or one per update in turn
      */
-    private function mockQueryReturnsRecords(array $records, ?Throwable $clearFailure = null): void
-    {
-        $result = $this->createStub(Result::class);
+    private function mockQueryReturnsRecords(
+        array $records,
+        ?Throwable $writeFailure = null,
+        int|array $affectedRows = 1,
+        ?int $columnLength = null,
+    ): void {
+        $writtenColumns  = $this->writtenColumns;
+        $boundParameters = $this->boundParameters;
+        $result          = $this->createStub(Result::class);
         $result->method('fetchAllAssociative')->willReturn($records);
+        $result->method('fetchFirstColumn')->willReturnCallback(
+            static function () use ($writtenColumns, $columnLength): array {
+                $written = $writtenColumns->getArrayCopy();
+                if ($written === []) {
+                    return [];
+                }
+
+                $value = end($written)[1];
+
+                return [is_string($value) && $columnLength !== null ? substr($value, 0, $columnLength) : $value];
+            },
+        );
 
         $expressionBuilder = $this->createStub(ExpressionBuilder::class);
         $expressionBuilder->method('neq')->willReturn('field != ""');
@@ -832,12 +1112,28 @@ final class VaultMigrateFieldCommandTest extends TestCase
         $queryBuilder->method('where')->willReturnSelf();
         $queryBuilder->method('andWhere')->willReturnSelf();
         $queryBuilder->method('expr')->willReturn($expressionBuilder);
-        $queryBuilder->method('createNamedParameter')->willReturn(':dcValue1');
+        $queryBuilder->method('createNamedParameter')->willReturnCallback(
+            static function (mixed $value) use ($boundParameters): string {
+                $boundParameters[] = $value;
+
+                return ':dcValue' . count($boundParameters);
+            },
+        );
         $queryBuilder->method('executeQuery')->willReturn($result);
-        if ($clearFailure instanceof Throwable) {
-            $queryBuilder->method('update')->willReturnSelf();
-            $queryBuilder->method('set')->willReturnSelf();
-            $queryBuilder->method('executeStatement')->willThrowException($clearFailure);
+        $queryBuilder->method('update')->willReturnSelf();
+        $queryBuilder->method('set')->willReturnCallback(
+            static function (string $key, mixed $value) use ($writtenColumns, $queryBuilder): QueryBuilder {
+                $writtenColumns[] = [$key, $value];
+
+                return $queryBuilder;
+            },
+        );
+        if ($writeFailure instanceof Throwable) {
+            $queryBuilder->method('executeStatement')->willThrowException($writeFailure);
+        } elseif (is_array($affectedRows)) {
+            $queryBuilder->method('executeStatement')->willReturn(...$affectedRows);
+        } else {
+            $queryBuilder->method('executeStatement')->willReturn($affectedRows);
         }
 
         $this->connectionPool

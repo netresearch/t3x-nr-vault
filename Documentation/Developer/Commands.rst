@@ -1094,17 +1094,67 @@ Example
 vault:migrate-field
 ===================
 
-Migrate existing plaintext database field values to vault storage.
-
-.. code-block:: bash
-   :caption: Command syntax
-
-   vendor/bin/typo3 vault:migrate-field <table> <field> [options]
+Migrate existing plaintext database field values to vault storage. Each value
+is stored as a new secret with a UUID v7 identifier, and the identifier
+replaces the value in the field. The write names the value that was read: a
+record edited in between keeps the edit. A field that holds a
+``%vault(<identifier>)%`` reference is not migrated, also not with
+``--force``: the reference is no plaintext.
 
 Hidden records and records outside their start and end time are migrated too;
 soft-deleted records are not. The migration module in the backend and its scan
 apply the same visibility rules; which values they then skip as identifiers
 differs.
+
+A row whose field was not written is reported as ``UID <uid>: secret
+<identifier> stored, field not updated: <reason>``, and the command exits
+with 1. The secret exists and no record references it. Do not run the
+migration again for such a row, which would store the value a second time.
+What to do depends on the reason:
+
+``the record changed since it was read``
+   The field keeps the newer value. Check it: if it is still plaintext,
+   migrate that row again; then delete the unused secret with
+   :ref:`vault:delete <command-delete>`.
+
+``N rows hold this UID``
+   The ``--uid-field`` value is not unique. Each of those rows got the value
+   that was read back; on a case-insensitive collation, a row whose value
+   differed from it only in letter case now holds the read value instead of
+   its own. Migrate them with a unique ``--uid-field`` and delete the unused
+   secret.
+
+``the column did not keep the full identifier``
+   The column is shorter than the 36 characters of the identifier, and the
+   database cut the identifier instead of failing the write (MySQL or MariaDB
+   without strict SQL mode). Widen the column. The field got the value back
+   that was read: migrate the row again and delete the unused secret. If the
+   reason adds ``restoring the value failed``, the field still holds the cut
+   identifier and only the secret holds the value: write the identifier into
+   the field by hand.
+
+Any other reason (a database error)
+   Check that the field still holds the value that was read, then write the
+   identifier into it by hand. The error can also come from writing the
+   values back after a write that matched several rows with that UID; some
+   of them may then already hold the identifier. Check every row with that
+   UID, and reconcile the rows that reference the secret before you delete
+   it as unused.
+
+.. note::
+
+   The write matches the field by the comparison rules of its column's
+   collation. On a case-insensitive collation (the MySQL and MariaDB
+   default), an edit that changes only the letter case between the read and
+   the write still matches; on a PAD SPACE collation (in MySQL and MariaDB,
+   all but the ``_0900_`` and ``_nopad_`` collations), so does an edit that
+   only adds or removes trailing spaces. Such an edit is replaced by the
+   identifier of the value that was read, without a report.
+
+.. code-block:: bash
+   :caption: Command syntax
+
+   vendor/bin/typo3 vault:migrate-field <table> <field> [options]
 
 .. _command-migrate-field-arguments:
 
@@ -1132,13 +1182,16 @@ Options
    Additional WHERE clause to filter records (e.g., ``pid=1``).
 
 --force, -f
-   Migrate even if field already contains vault identifiers.
+   Also migrate values that look like vault identifiers (UUID v7) but name no
+   secret, i.e. plaintext that happens to have that shape. A value that names
+   an existing secret, a disabled one or one you may not read included, is a
+   working reference: its row is reported as ``UID <uid>: the field holds the
+   identifier of existing secret <identifier>, left unchanged``, the field and
+   the secret stay as they are, and the command exits with 1.
 
 --clear-source
-   Clear the source field after migration (set to empty string). A field that
-   cannot be cleared is reported as "secret <identifier> stored, source not
-   cleared" and the command exits with 1: clear that field by hand instead of
-   running the migration again, which would store the value a second time.
+   Deprecated, has no effect. It used to empty the field after the store; the
+   field now holds the vault identifier instead.
 
 --uid-field=NAME
    Name of the UID field (default: uid). Only with ``uid`` does a migrated
@@ -1164,9 +1217,6 @@ Example
 
    # Migrate with specific records
    vendor/bin/typo3 vault:migrate-field tx_myext_settings api_key --where="pid=1"
-
-   # Migrate and clear source field
-   vendor/bin/typo3 vault:migrate-field tx_myext_settings api_key --clear-source
 
 .. _command-cleanup-orphans:
 
