@@ -982,7 +982,11 @@ final class DataHandlerHook
      */
     private function bypassesWorkspace(DataHandler $dataHandler): bool
     {
+        // Analysed against 13.4 the property exists and is internal; against
+        // 14 it does not exist. Both readings are expected here.
+        /** @phpstan-ignore function.alreadyNarrowedType */
         return property_exists($dataHandler, 'bypassWorkspaceRestrictions')
+            /** @phpstan-ignore property.internal */
             && $dataHandler->bypassWorkspaceRestrictions === true;
     }
 
