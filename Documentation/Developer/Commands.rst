@@ -1124,16 +1124,32 @@ What to do depends on the reason:
    its own. Migrate them with a unique ``--uid-field`` and delete the unused
    secret.
 
+``the column did not keep the full identifier``
+   The column is shorter than the 36 characters of the identifier, and the
+   database cut the identifier instead of failing the write (MySQL or MariaDB
+   without strict SQL mode). Widen the column. The field got the value back
+   that was read: migrate the row again and delete the unused secret. If the
+   reason adds ``restoring the value failed``, the field still holds the cut
+   identifier and only the secret holds the value: write the identifier into
+   the field by hand.
+
 Any other reason (a database error)
    Check that the field still holds the value that was read, then write the
-   identifier into it by hand.
+   identifier into it by hand. The error can also come from writing the
+   values back after a write that matched several rows with that UID; some
+   of them may then already hold the identifier. Check every row with that
+   UID, and reconcile the rows that reference the secret before you delete
+   it as unused.
 
 .. note::
 
-   On a column with a case-insensitive collation (the MySQL and MariaDB
+   The write matches the field by the comparison rules of its column's
+   collation. On a case-insensitive collation (the MySQL and MariaDB
    default), an edit that changes only the letter case between the read and
-   the write still matches and is replaced by the identifier of the value
-   that was read.
+   the write still matches; on a PAD SPACE collation (in MySQL and MariaDB,
+   all but the ``_0900_`` and ``_nopad_`` collations), so does an edit that
+   only adds or removes trailing spaces. Such an edit is replaced by the
+   identifier of the value that was read, without a report.
 
 .. code-block:: bash
    :caption: Command syntax
