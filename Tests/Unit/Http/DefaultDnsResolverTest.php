@@ -78,6 +78,10 @@ namespace Netresearch\NrVault\Tests\Unit\Http {
     #[CoversClass(DefaultDnsResolver::class)]
     final class DefaultDnsResolverTest extends TestCase
     {
+        private const IPV4_ADDRESS = '198.51.100.7';
+
+        private const IPV6_ADDRESS = '2001:db8::7';
+
         /**
          * Installed lookup double, read by the namespaced `dns_get_record()`.
          *
@@ -139,12 +143,12 @@ namespace Netresearch\NrVault\Tests\Unit\Http {
         public function bothAddressFamiliesAreReturned(): void
         {
             self::$dnsHandler = static fn (): array => [
-                ['host' => 'vault.example.com', 'class' => 'IN', 'ttl' => 60, 'type' => 'A', 'ip' => '198.51.100.7'],
-                ['host' => 'vault.example.com', 'class' => 'IN', 'ttl' => 60, 'type' => 'AAAA', 'ipv6' => '2001:db8::7'],
+                ['host' => 'vault.example.com', 'class' => 'IN', 'ttl' => 60, 'type' => 'A', 'ip' => self::IPV4_ADDRESS],
+                ['host' => 'vault.example.com', 'class' => 'IN', 'ttl' => 60, 'type' => 'AAAA', 'ipv6' => self::IPV6_ADDRESS],
             ];
 
             self::assertSame(
-                [['ip' => '198.51.100.7'], ['ipv6' => '2001:db8::7']],
+                [['ip' => self::IPV4_ADDRESS], ['ipv6' => self::IPV6_ADDRESS]],
                 $this->subject->resolve('vault.example.com'),
             );
         }
@@ -157,21 +161,21 @@ namespace Netresearch\NrVault\Tests\Unit\Http {
         public function recordMetadataIsStrippedFromTheResult(): void
         {
             self::$dnsHandler = static fn (): array => [
-                ['host' => 'vault.example.com', 'ttl' => 60, 'type' => 'A', 'ip' => '198.51.100.7'],
+                ['host' => 'vault.example.com', 'ttl' => 60, 'type' => 'A', 'ip' => self::IPV4_ADDRESS],
             ];
 
-            self::assertSame([['ip' => '198.51.100.7']], $this->subject->resolve('vault.example.com'));
+            self::assertSame([['ip' => self::IPV4_ADDRESS]], $this->subject->resolve('vault.example.com'));
         }
 
         #[Test]
         public function recordCarryingBothFamiliesKeepsBothAddresses(): void
         {
             self::$dnsHandler = static fn (): array => [
-                ['ip' => '198.51.100.7', 'ipv6' => '2001:db8::7'],
+                ['ip' => self::IPV4_ADDRESS, 'ipv6' => self::IPV6_ADDRESS],
             ];
 
             self::assertSame(
-                [['ip' => '198.51.100.7', 'ipv6' => '2001:db8::7']],
+                [['ip' => self::IPV4_ADDRESS, 'ipv6' => self::IPV6_ADDRESS]],
                 $this->subject->resolve('vault.example.com'),
             );
         }
@@ -223,7 +227,7 @@ namespace Netresearch\NrVault\Tests\Unit\Http {
         {
             self::$dnsHandler = static fn (): array => [
                 ['ip' => 2130706433],
-                ['ipv6' => ['2001:db8::7']],
+                ['ipv6' => [self::IPV6_ADDRESS]],
                 ['ip' => null, 'ipv6' => null],
             ];
 
@@ -239,15 +243,15 @@ namespace Netresearch\NrVault\Tests\Unit\Http {
         {
             self::$dnsHandler = static fn (): array => [
                 ['type' => 'CNAME', 'target' => 'origin.example.com'],
-                ['ip' => '198.51.100.7'],
+                ['ip' => self::IPV4_ADDRESS],
                 ['type' => 'TXT', 'txt' => 'v=spf1 -all'],
-                ['ipv6' => '2001:db8::7'],
+                ['ipv6' => self::IPV6_ADDRESS],
             ];
 
             $resolved = $this->subject->resolve('vault.example.com');
 
             self::assertTrue(array_is_list($resolved));
-            self::assertSame([['ip' => '198.51.100.7'], ['ipv6' => '2001:db8::7']], $resolved);
+            self::assertSame([['ip' => self::IPV4_ADDRESS], ['ipv6' => self::IPV6_ADDRESS]], $resolved);
         }
 
         /**
@@ -270,7 +274,7 @@ namespace Netresearch\NrVault\Tests\Unit\Http {
         #[Test]
         public function errorHandlerIsRestoredAfterTheLookup(): void
         {
-            self::$dnsHandler = static fn (): array => [['ip' => '198.51.100.7']];
+            self::$dnsHandler = static fn (): array => [['ip' => self::IPV4_ADDRESS]];
 
             $sentinel = static fn (): bool => true;
             set_error_handler($sentinel);

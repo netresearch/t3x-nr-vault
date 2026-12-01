@@ -58,6 +58,8 @@ final class SecureHttpClientFactoryDnsMemoTest extends TestCase
 
     private const HOST = 'api.example';
 
+    private const DATA_URL = 'https://' . self::HOST . '/v1/data';
+
     private SecureHttpClientFactory $subject;
 
     private SequencedDnsResolver $dnsResolver;
@@ -93,7 +95,7 @@ final class SecureHttpClientFactoryDnsMemoTest extends TestCase
         self::assertTrue($this->subject->isHostAllowed(self::HOST));
 
         $client = $this->buildCapturingClient($capturedOptions);
-        $client->get('https://' . self::HOST . '/v1/data');
+        $client->get(self::DATA_URL);
 
         self::assertSame(1, $this->dnsResolver->queryCount(self::HOST), "The middleware must reuse the gate's answer, not resolve again.");
         self::assertIsArray($capturedOptions);
@@ -129,7 +131,7 @@ final class SecureHttpClientFactoryDnsMemoTest extends TestCase
         $client = $this->buildCapturingClient($capturedOptions);
 
         try {
-            $client->get('https://' . self::HOST . '/v1/data');
+            $client->get(self::DATA_URL);
             self::fail('The middleware must reject a memoised dangerous answer.');
         } catch (RequestException $e) {
             self::assertStringContainsString('disallowed IP range', $e->getMessage());
@@ -151,7 +153,7 @@ final class SecureHttpClientFactoryDnsMemoTest extends TestCase
         self::assertTrue($this->subject->isHostAllowed(self::HOST));
 
         $client = $this->buildCapturingClient($capturedOptions);
-        $client->get('https://' . self::HOST . '/v1/data');
+        $client->get(self::DATA_URL);
 
         self::assertSame(1, $this->dnsResolver->queryCount(self::HOST));
         self::assertIsArray($capturedOptions);
@@ -175,7 +177,7 @@ final class SecureHttpClientFactoryDnsMemoTest extends TestCase
         self::assertTrue($this->subject->isHostAllowed(self::HOST));
 
         $client = $this->buildCapturingClient($capturedOptions);
-        $client->get('https://' . self::HOST . '/v1/data', ['stream' => true]);
+        $client->get(self::DATA_URL, ['stream' => true]);
 
         self::assertSame(2, $this->dnsResolver->queryCount(self::HOST), 'A pinless transfer must resolve fresh, not reuse the memo.');
         self::assertIsArray($capturedOptions);

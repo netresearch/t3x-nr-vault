@@ -30,6 +30,10 @@ use function strlen;
 #[AllowMockObjectsWithoutExpectations]
 final class EncryptionServiceTest extends TestCase
 {
+    private const INVALID_BASE64_INPUT = '!!!not-base64!!!';
+
+    private const INVALID_BASE64_MESSAGE = 'Invalid base64 encoding';
+
     private EncryptionService $subject;
 
     private MasterKeyProviderInterface&MockObject $masterKeyProvider;
@@ -261,10 +265,10 @@ final class EncryptionServiceTest extends TestCase
             'dekNonce'       => $encrypted->dekNonce,
             'valueNonce'     => $encrypted->valueNonce,
         ];
-        $arguments[$field] = '!!!not-base64!!!';
+        $arguments[$field] = self::INVALID_BASE64_INPUT;
 
         $this->expectException(EncryptionException::class);
-        $this->expectExceptionMessageToContain('Invalid base64 encoding');
+        $this->expectExceptionMessageToContain(self::INVALID_BASE64_MESSAGE);
 
         $this->subject->decrypt(
             $arguments['encryptedValue'],
@@ -294,10 +298,10 @@ final class EncryptionServiceTest extends TestCase
         $encrypted = $this->subject->encrypt('rewrap', 'rewrap-test');
 
         $this->expectException(EncryptionException::class);
-        $this->expectExceptionMessageToContain('Invalid base64 encoding');
+        $this->expectExceptionMessageToContain(self::INVALID_BASE64_MESSAGE);
 
         $this->subject->reEncryptDek(
-            '!!!not-base64!!!',
+            self::INVALID_BASE64_INPUT,
             $encrypted->dekNonce,
             'rewrap-test',
             $this->testMasterKey,
@@ -313,11 +317,11 @@ final class EncryptionServiceTest extends TestCase
         $encrypted = $this->subject->encrypt('rewrap', 'rewrap-test');
 
         $this->expectException(EncryptionException::class);
-        $this->expectExceptionMessageToContain('Invalid base64 encoding');
+        $this->expectExceptionMessageToContain(self::INVALID_BASE64_MESSAGE);
 
         $this->subject->reEncryptDek(
             $encrypted->encryptedDek,
-            '!!!not-base64!!!',
+            self::INVALID_BASE64_INPUT,
             'rewrap-test',
             $this->testMasterKey,
             random_bytes(32),

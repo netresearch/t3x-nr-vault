@@ -20,6 +20,8 @@ use PHPUnit\Framework\Attributes\Test;
 #[CoversClass(AwsSecretsEndpoint::class)]
 final class AwsSecretsEndpointTest extends TestCase
 {
+    private const INSECURE_ENDPOINT = 'http://sm.example.com';
+
     #[Test]
     public function buildsTheNameFromThePrefixAndTheIdentifier(): void
     {
@@ -189,14 +191,14 @@ final class AwsSecretsEndpointTest extends TestCase
     public function refusesPlainHttpUnlessTheOperatorOptedIn(): void
     {
         try {
-            AwsSecretsEndpoint::fromConfig($this->config(endpoint: 'http://sm.example.com'));
+            AwsSecretsEndpoint::fromConfig($this->config(endpoint: self::INSECURE_ENDPOINT));
             self::fail('Plain http must be refused.');
         } catch (AwsSecretsManagerException $e) {
             self::assertSame(1794500003, $e->getCode());
         }
 
-        $endpoint = AwsSecretsEndpoint::fromConfig($this->config(endpoint: 'http://sm.example.com', allowInsecureHttp: true));
-        self::assertSame('http://sm.example.com', $endpoint->endpoint);
+        $endpoint = AwsSecretsEndpoint::fromConfig($this->config(endpoint: self::INSECURE_ENDPOINT, allowInsecureHttp: true));
+        self::assertSame(self::INSECURE_ENDPOINT, $endpoint->endpoint);
     }
 
     #[Test]

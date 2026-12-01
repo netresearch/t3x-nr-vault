@@ -59,6 +59,10 @@ final class AwsSecretsManagerStoreTest extends TestCase
 
     private const OTHER_VERSION = '77777777-0000-4000-8000-777777777777';
 
+    private const SECRET_STRING = '{"k":"v"}';
+
+    private const NOTHING_WRITTEN = 'nothing was written';
+
     /** @var list<array{string, string, array<array-key, mixed>}> */
     private array $logged = [];
 
@@ -93,12 +97,12 @@ final class AwsSecretsManagerStoreTest extends TestCase
     #[Test]
     public function readReturnsTheStoredFieldsAndSignsWithTheConfiguredKey(): void
     {
-        $store = $this->store($this->json(200, ['Name' => 'typo3/api_key', 'SecretString' => '{"k":"v"}']));
+        $store = $this->store($this->json(200, ['Name' => self::SECRET_NAME, 'SecretString' => self::SECRET_STRING]));
 
         self::assertSame(['k' => 'v'], $store->read('api_key'));
 
         self::assertSame('secretsmanager.GetSecretValue', $this->request(0)->getHeaderLine('X-Amz-Target'));
-        self::assertSame(['SecretId' => 'typo3/api_key'], $this->bodyOf(0));
+        self::assertSame(['SecretId' => self::SECRET_NAME], $this->bodyOf(0));
         self::assertStringContainsString('Credential=' . self::akia('UNITTESTKEY00001') . '/', $this->request(0)->getHeaderLine('Authorization'));
         self::assertStringNotContainsString(self::SECRET_KEY, $this->request(0)->getHeaderLine('Authorization'));
     }
@@ -147,7 +151,7 @@ final class AwsSecretsManagerStoreTest extends TestCase
     public function readRefusesAValueThatIsNotAJsonObject(): void
     {
         foreach (['not json', '"a string"', '7', ''] as $stored) {
-            $store = $this->store($this->json(200, ['Name' => 'typo3/api_key', 'SecretString' => $stored]));
+            $store = $this->store($this->json(200, ['Name' => self::SECRET_NAME, 'SecretString' => $stored]));
 
             try {
                 $store->read('api_key');
@@ -161,7 +165,7 @@ final class AwsSecretsManagerStoreTest extends TestCase
     #[Test]
     public function readRefusesASecretThatHoldsBinaryInsteadOfAString(): void
     {
-        $store = $this->store($this->json(200, ['Name' => 'typo3/api_key', 'SecretBinary' => base64_encode('x')]));
+        $store = $this->store($this->json(200, ['Name' => self::SECRET_NAME, 'SecretBinary' => base64_encode('x')]));
 
         $this->expectException(AwsSecretsManagerException::class);
         $this->expectExceptionCode(1794500008);
@@ -172,14 +176,14 @@ final class AwsSecretsManagerStoreTest extends TestCase
     #[Test]
     public function writeAddsAVersionToTheExistingSecret(): void
     {
-        $store = $this->store($this->json(200, ['Name' => 'typo3/api_key', 'VersionId' => 'v1']));
+        $store = $this->store($this->json(200, ['Name' => self::SECRET_NAME, 'VersionId' => 'v1']));
 
         $store->write('api_key', ['k' => 'v']);
 
         self::assertCount(1, $this->requests);
         self::assertSame('secretsmanager.PutSecretValue', $this->request(0)->getHeaderLine('X-Amz-Target'));
-        self::assertSame('typo3/api_key', $this->bodyOf(0)['SecretId']);
-        self::assertSame('{"k":"v"}', $this->bodyOf(0)['SecretString']);
+        self::assertSame(self::SECRET_NAME, $this->bodyOf(0)['SecretId']);
+        self::assertSame(self::SECRET_STRING, $this->bodyOf(0)['SecretString']);
     }
 
     #[Test]
@@ -187,15 +191,15 @@ final class AwsSecretsManagerStoreTest extends TestCase
     {
         $store = $this->store(
             $this->awsError(400, 'ResourceNotFoundException'),
-            $this->json(200, ['Name' => 'typo3/api_key', 'VersionId' => 'v1']),
+            $this->json(200, ['Name' => self::SECRET_NAME, 'VersionId' => 'v1']),
         );
 
         $store->write('api_key', ['k' => 'v']);
 
         self::assertCount(2, $this->requests);
         self::assertSame('secretsmanager.CreateSecret', $this->request(1)->getHeaderLine('X-Amz-Target'));
-        self::assertSame('typo3/api_key', $this->bodyOf(1)['Name']);
-        self::assertSame('{"k":"v"}', $this->bodyOf(1)['SecretString']);
+        self::assertSame(self::SECRET_NAME, $this->bodyOf(1)['Name']);
+        self::assertSame(self::SECRET_STRING, $this->bodyOf(1)['SecretString']);
     }
 
     #[Test]
@@ -204,7 +208,7 @@ final class AwsSecretsManagerStoreTest extends TestCase
         $store = $this->store(
             $this->awsError(400, 'ResourceNotFoundException'),
             $this->awsError(400, 'ResourceExistsException'),
-            $this->json(200, ['Name' => 'typo3/api_key', 'VersionId' => 'v2']),
+            $this->json(200, ['Name' => self::SECRET_NAME, 'VersionId' => 'v2']),
         );
 
         try {
@@ -238,7 +242,7 @@ final class AwsSecretsManagerStoreTest extends TestCase
     #[Test]
     public function createCreatesTheSecretAndReturnsItsVersionId(): void
     {
-        $store = $this->store(self::json(200, ['Name' => 'typo3/api_key', 'VersionId' => 'v-created']));
+        $store = $this->store(self::json(200, ['Name' => self::SECRET_NAME, 'VersionId' => 'v-created']));
 
         self::assertSame('v-created', $store->create('api_key', ['k' => 'v']));
 
@@ -277,7 +281,7 @@ final class AwsSecretsManagerStoreTest extends TestCase
     {
         $store = $this->store(
             self::awsError(400, 'ResourceNotFoundException'),
-            self::json(200, ['Name' => 'typo3/api_key', 'VersionId' => 'v-first']),
+            self::json(200, ['Name' => self::SECRET_NAME, 'VersionId' => 'v-first']),
         );
 
         self::assertSame('v-first', $store->write('api_key', ['k' => 'v']));
@@ -286,7 +290,7 @@ final class AwsSecretsManagerStoreTest extends TestCase
     #[Test]
     public function aResponseWithoutAVersionIdIsRefused(): void
     {
-        $store = $this->store(self::json(200, ['Name' => 'typo3/api_key']));
+        $store = $this->store(self::json(200, ['Name' => self::SECRET_NAME]));
 
         $this->expectException(AwsSecretsManagerException::class);
         $this->expectExceptionCode(1794500008);
@@ -297,7 +301,7 @@ final class AwsSecretsManagerStoreTest extends TestCase
     #[Test]
     public function readWithVersionReportsNoVersionWhenTheResponseNamesNone(): void
     {
-        $store = $this->store(self::json(200, ['Name' => 'typo3/api_key', 'SecretString' => '{"k":"v"}']));
+        $store = $this->store(self::json(200, ['Name' => self::SECRET_NAME, 'SecretString' => self::SECRET_STRING]));
 
         self::assertSame(['data' => ['k' => 'v'], 'versionId' => null], $store->readWithVersion('api_key'), 'the caller falls back to read-then-write; the write is not failed');
     }
@@ -306,8 +310,8 @@ final class AwsSecretsManagerStoreTest extends TestCase
     public function restoreIfCurrentPutsTheFieldsBackOnlyWhileTheCurrentVersionIsTheGivenOne(): void
     {
         $store = $this->store(
-            self::json(200, ['Name' => 'typo3/api_key', 'VersionId' => 'v-ours', 'SecretString' => '{"x":"theirs-or-ours"}']),
-            self::json(200, ['Name' => 'typo3/api_key', 'VersionId' => 'v-restored']),
+            self::json(200, ['Name' => self::SECRET_NAME, 'VersionId' => 'v-ours', 'SecretString' => '{"x":"theirs-or-ours"}']),
+            self::json(200, ['Name' => self::SECRET_NAME, 'VersionId' => 'v-restored']),
         );
 
         self::assertTrue($store->restoreIfCurrent('api_key', ['k' => 'previous'], 'v-ours'));
@@ -323,9 +327,9 @@ final class AwsSecretsManagerStoreTest extends TestCase
     public function restoreIfCurrentChangesNothingWhenSomebodyWroteSince(): void
     {
         $store = $this->store(
-            self::json(200, ['Name' => 'typo3/api_key', 'VersionId' => 'v-theirs', 'SecretString' => '{}']),
-            self::json(200, ['Name' => 'typo3/api_key', 'VersionId' => 'v-theirs', 'SecretString' => '{}']),
-            self::json(200, ['Name' => 'typo3/api_key', 'VersionId' => 'v-theirs', 'SecretString' => '{}']),
+            self::json(200, ['Name' => self::SECRET_NAME, 'VersionId' => 'v-theirs', 'SecretString' => '{}']),
+            self::json(200, ['Name' => self::SECRET_NAME, 'VersionId' => 'v-theirs', 'SecretString' => '{}']),
+            self::json(200, ['Name' => self::SECRET_NAME, 'VersionId' => 'v-theirs', 'SecretString' => '{}']),
         );
 
         self::assertFalse($store->restoreIfCurrent('api_key', ['k' => 'previous'], 'v-ours'));
@@ -336,9 +340,9 @@ final class AwsSecretsManagerStoreTest extends TestCase
     public function restoreIfCurrentRetriesAReadThatHasNotCaughtUpWithTheWrite(): void
     {
         $store = $this->store(
-            self::json(200, ['Name' => 'typo3/api_key', 'VersionId' => 'v-older', 'SecretString' => '{}']),
-            self::json(200, ['Name' => 'typo3/api_key', 'VersionId' => 'v-ours', 'SecretString' => '{}']),
-            self::json(200, ['Name' => 'typo3/api_key', 'VersionId' => 'v-restored']),
+            self::json(200, ['Name' => self::SECRET_NAME, 'VersionId' => 'v-older', 'SecretString' => '{}']),
+            self::json(200, ['Name' => self::SECRET_NAME, 'VersionId' => 'v-ours', 'SecretString' => '{}']),
+            self::json(200, ['Name' => self::SECRET_NAME, 'VersionId' => 'v-restored']),
         );
 
         self::assertTrue($store->restoreIfCurrent('api_key', ['k' => 'previous'], 'v-ours'));
@@ -349,11 +353,11 @@ final class AwsSecretsManagerStoreTest extends TestCase
     public function destroyIfCurrentDeletesOnlyWhileTheCurrentVersionIsTheGivenOne(): void
     {
         $store = $this->store(
-            self::json(200, ['Name' => 'typo3/api_key', 'VersionId' => 'v-theirs', 'SecretString' => '{}']),
-            self::json(200, ['Name' => 'typo3/api_key', 'VersionId' => 'v-theirs', 'SecretString' => '{}']),
-            self::json(200, ['Name' => 'typo3/api_key', 'VersionId' => 'v-theirs', 'SecretString' => '{}']),
-            self::json(200, ['Name' => 'typo3/api_key', 'VersionId' => 'v-ours', 'SecretString' => '{}']),
-            self::json(200, ['Name' => 'typo3/api_key', 'DeletionDate' => 1_700_000_000]),
+            self::json(200, ['Name' => self::SECRET_NAME, 'VersionId' => 'v-theirs', 'SecretString' => '{}']),
+            self::json(200, ['Name' => self::SECRET_NAME, 'VersionId' => 'v-theirs', 'SecretString' => '{}']),
+            self::json(200, ['Name' => self::SECRET_NAME, 'VersionId' => 'v-theirs', 'SecretString' => '{}']),
+            self::json(200, ['Name' => self::SECRET_NAME, 'VersionId' => 'v-ours', 'SecretString' => '{}']),
+            self::json(200, ['Name' => self::SECRET_NAME, 'DeletionDate' => 1_700_000_000]),
         );
 
         self::assertFalse($store->destroyIfCurrent('api_key', 'v-ours'));
@@ -383,8 +387,8 @@ final class AwsSecretsManagerStoreTest extends TestCase
     {
         $store = $this->store(
             self::awsError(400, 'ResourceNotFoundException'),
-            self::json(200, ['Name' => 'typo3/api_key', 'VersionId' => 'v-ours', 'SecretString' => '{}']),
-            self::json(200, ['Name' => 'typo3/api_key', 'DeletionDate' => 1_700_000_000]),
+            self::json(200, ['Name' => self::SECRET_NAME, 'VersionId' => 'v-ours', 'SecretString' => '{}']),
+            self::json(200, ['Name' => self::SECRET_NAME, 'DeletionDate' => 1_700_000_000]),
         );
 
         self::assertTrue($store->destroyIfCurrent('api_key', 'v-ours'));
@@ -393,12 +397,12 @@ final class AwsSecretsManagerStoreTest extends TestCase
     #[Test]
     public function destroyDeletesWithoutARecoveryWindowSoNoVersionSurvives(): void
     {
-        $store = $this->store($this->json(200, ['Name' => 'typo3/api_key', 'DeletionDate' => 1_700_000_000]));
+        $store = $this->store($this->json(200, ['Name' => self::SECRET_NAME, 'DeletionDate' => 1_700_000_000]));
 
         $store->destroy('api_key');
 
         self::assertSame('secretsmanager.DeleteSecret', $this->request(0)->getHeaderLine('X-Amz-Target'));
-        self::assertSame(['SecretId' => 'typo3/api_key', 'ForceDeleteWithoutRecovery' => true], $this->bodyOf(0));
+        self::assertSame(['SecretId' => self::SECRET_NAME, 'ForceDeleteWithoutRecovery' => true], $this->bodyOf(0));
     }
 
     #[Test]
@@ -709,7 +713,7 @@ final class AwsSecretsManagerStoreTest extends TestCase
 
         self::assertSame(['UpdateSecretVersionStage', 'GetSecretValue', 'UpdateSecretVersionStage'], array_slice($secret->targets(), $before));
         self::assertSame($ours, $secret->versionLabelled('AWSCURRENT'));
-        self::assertSame(2, $secret->versionCount(), 'nothing was written');
+        self::assertSame(2, $secret->versionCount(), self::NOTHING_WRITTEN);
         self::assertSame([], $this->warnings(), 'the adapter logs the outcome');
     }
 
@@ -763,7 +767,7 @@ final class AwsSecretsManagerStoreTest extends TestCase
 
         self::assertSame(AwsRestoreOutcome::Unconfirmed, $store->restoreToVersionIfCurrent('api_key', ['v' => 'previous'], $ours, $previous), 'no move call succeeded');
         self::assertSame($previous, $secret->versionLabelled('AWSCURRENT'));
-        self::assertSame(2, $secret->versionCount(), 'nothing was written');
+        self::assertSame(2, $secret->versionCount(), self::NOTHING_WRITTEN);
     }
 
     #[Test]
@@ -779,7 +783,7 @@ final class AwsSecretsManagerStoreTest extends TestCase
 
         self::assertSame(AwsRestoreOutcome::NotApplied, $store->restoreToVersionIfCurrent('api_key', ['v' => 'previous'], $ours, $previous), 'the second move is refused');
         self::assertSame($previous, $secret->versionLabelled('AWSCURRENT'), 'the first move did apply');
-        self::assertSame(2, $secret->versionCount(), 'nothing was written');
+        self::assertSame(2, $secret->versionCount(), self::NOTHING_WRITTEN);
     }
 
     #[Test]

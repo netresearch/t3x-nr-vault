@@ -47,6 +47,8 @@ final class TransitMasterKeyProviderTest extends TestCase
 
     private const TOKEN = 'unit-test-vault-token';
 
+    private const NOT_THROWN_MESSAGE = 'Expected MasterKeyException was not thrown.';
+
     private vfsStreamDirectory $root;
 
     private ?RequestInterface $lastRequest = null;
@@ -166,7 +168,7 @@ final class TransitMasterKeyProviderTest extends TestCase
 
         try {
             $provider->getMasterKey();
-            self::fail('Expected MasterKeyException was not thrown.');
+            self::fail(self::NOT_THROWN_MESSAGE);
         } catch (MasterKeyException $e) {
             self::assertSame(1754100004, $e->getCode());
             self::assertStringContainsString('HTTP 403', $e->getMessage());
@@ -189,7 +191,7 @@ final class TransitMasterKeyProviderTest extends TestCase
 
         try {
             $provider->getMasterKey();
-            self::fail('Expected MasterKeyException was not thrown.');
+            self::fail(self::NOT_THROWN_MESSAGE);
         } catch (MasterKeyException $e) {
             self::assertSame(1754100005, $e->getCode());
             self::assertStringNotContainsString(self::TOKEN, $e->getMessage());
@@ -276,7 +278,7 @@ final class TransitMasterKeyProviderTest extends TestCase
 
         try {
             $provider->getMasterKey();
-            self::fail('Expected MasterKeyException was not thrown.');
+            self::fail(self::NOT_THROWN_MESSAGE);
         } catch (MasterKeyException $e) {
             self::assertSame(1754100002, $e->getCode());
             self::assertStringContainsString(self::TOKEN_ENV_VAR, $e->getMessage());
@@ -614,7 +616,7 @@ final class TransitMasterKeyProviderTest extends TestCase
 
         try {
             $provider->getMasterKey();
-            self::fail('Expected MasterKeyException was not thrown.');
+            self::fail(self::NOT_THROWN_MESSAGE);
         } catch (MasterKeyException $e) {
             self::assertSame(1754100006, $e->getCode());
             self::assertStringContainsString('not valid JSON', $e->getMessage());
@@ -646,7 +648,7 @@ final class TransitMasterKeyProviderTest extends TestCase
 
         try {
             $provider->getMasterKey();
-            self::fail('Expected MasterKeyException was not thrown.');
+            self::fail(self::NOT_THROWN_MESSAGE);
         } catch (MasterKeyException $e) {
             self::assertSame('Master key not found at: ' . $this->wrappedKeyPath(), $e->getMessage());
         }
@@ -682,7 +684,7 @@ final class TransitMasterKeyProviderTest extends TestCase
 
         try {
             $this->createProvider($client)->getMasterKey();
-            self::fail('Expected MasterKeyException was not thrown.');
+            self::fail(self::NOT_THROWN_MESSAGE);
         } catch (MasterKeyException $e) {
             self::assertStringStartsWith(
                 'Vault Transit decrypt request could not be sent: cURL error 7: connection refused',
@@ -712,7 +714,7 @@ final class TransitMasterKeyProviderTest extends TestCase
 
         try {
             $this->createProvider($client)->getMasterKey();
-            self::fail('Expected MasterKeyException was not thrown.');
+            self::fail(self::NOT_THROWN_MESSAGE);
         } catch (MasterKeyException $e) {
             self::assertStringNotContainsString($headerToken, $e->getMessage());
             self::assertStringNotContainsString($bareToken, $e->getMessage());
@@ -756,7 +758,7 @@ final class TransitMasterKeyProviderTest extends TestCase
             $this->withoutPhpDiagnostics(
                 static fn (): null => $provider->storeMasterKey(sodium_crypto_secretbox_keygen()),
             );
-            self::fail('Expected MasterKeyException was not thrown.');
+            self::fail(self::NOT_THROWN_MESSAGE);
         } catch (MasterKeyException $e) {
             self::assertSame(
                 'Cannot store master key: Cannot create directory: ' . vfsStream::url('transit/readonly/nested'),
@@ -800,7 +802,7 @@ final class TransitMasterKeyProviderTest extends TestCase
             $this->withoutPhpDiagnostics(
                 static fn (): null => $provider->storeMasterKey(sodium_crypto_secretbox_keygen()),
             );
-            self::fail('Expected MasterKeyException was not thrown.');
+            self::fail(self::NOT_THROWN_MESSAGE);
         } catch (MasterKeyException $e) {
             self::assertStringContainsString('Cannot write to', $e->getMessage());
             self::assertSame(0o022, umask());

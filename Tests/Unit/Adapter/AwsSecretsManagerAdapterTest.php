@@ -39,6 +39,12 @@ final class AwsSecretsManagerAdapterTest extends TestCase
 {
     private const BINARY_VALUE = "cipher\x00\xff\x10text";
 
+    private const ROW_FAILURE_MUST_PROPAGATE = 'The row failure must propagate.';
+
+    private const REGISTRY_FAILURE_RETHROWN = 'the registry failure is the one rethrown';
+
+    private const REFUSAL_EXPECTED_SUFFIX = ' must be refused.';
+
     /** @var array<string, Secret> */
     private array $rows = [];
 
@@ -226,7 +232,7 @@ final class AwsSecretsManagerAdapterTest extends TestCase
 
         try {
             $this->adapter()->store($this->envelopeSecret('api_key'));
-            self::fail('The row failure must propagate.');
+            self::fail(self::ROW_FAILURE_MUST_PROPAGATE);
         } catch (RuntimeException $e) {
             self::assertSame('row write failed', $e->getMessage());
         }
@@ -245,7 +251,7 @@ final class AwsSecretsManagerAdapterTest extends TestCase
 
         try {
             $adapter->store($this->envelopeSecret('api_key', 'newer')->withUid(1));
-            self::fail('The row failure must propagate.');
+            self::fail(self::ROW_FAILURE_MUST_PROPAGATE);
         } catch (RuntimeException) {
         }
 
@@ -265,9 +271,9 @@ final class AwsSecretsManagerAdapterTest extends TestCase
 
         try {
             $adapter->store($this->envelopeSecret('api_key', 'newer')->withUid(1));
-            self::fail('The row failure must propagate.');
+            self::fail(self::ROW_FAILURE_MUST_PROPAGATE);
         } catch (RuntimeException $e) {
-            self::assertSame(4778462882, $e->getCode(), 'the registry failure is the one rethrown');
+            self::assertSame(4778462882, $e->getCode(), self::REGISTRY_FAILURE_RETHROWN);
         }
 
         self::assertSame($before, $this->aws['api_key']);
@@ -298,9 +304,9 @@ final class AwsSecretsManagerAdapterTest extends TestCase
 
         try {
             $adapter->store($this->envelopeSecret('api_key', 'newer')->withUid(1));
-            self::fail('The row failure must propagate.');
+            self::fail(self::ROW_FAILURE_MUST_PROPAGATE);
         } catch (RuntimeException $e) {
-            self::assertSame(4778462882, $e->getCode(), 'the registry failure is the one rethrown');
+            self::assertSame(4778462882, $e->getCode(), self::REGISTRY_FAILURE_RETHROWN);
         }
 
         self::assertCount(1, $this->warnings, 'one warning per skipped rollback');
@@ -319,7 +325,7 @@ final class AwsSecretsManagerAdapterTest extends TestCase
 
         try {
             $adapter->store($this->envelopeSecret('api_key', 'newer')->withUid(1));
-            self::fail('The row failure must propagate.');
+            self::fail(self::ROW_FAILURE_MUST_PROPAGATE);
         } catch (RuntimeException $e) {
             self::assertSame(4778462882, $e->getCode(), 'the write itself did not fail on the missing version id');
         }
@@ -339,9 +345,9 @@ final class AwsSecretsManagerAdapterTest extends TestCase
 
         try {
             $adapter->store($this->envelopeSecret('api_key', 'newer')->withUid(1));
-            self::fail('The row failure must propagate.');
+            self::fail(self::ROW_FAILURE_MUST_PROPAGATE);
         } catch (RuntimeException $e) {
-            self::assertSame(4778462882, $e->getCode(), 'the registry failure is the one rethrown');
+            self::assertSame(4778462882, $e->getCode(), self::REGISTRY_FAILURE_RETHROWN);
         }
 
         self::assertSame($before, $this->aws['api_key']);
@@ -356,7 +362,7 @@ final class AwsSecretsManagerAdapterTest extends TestCase
 
         try {
             $this->adapter()->store($this->envelopeSecret('api_key'));
-            self::fail('The row failure must propagate.');
+            self::fail(self::ROW_FAILURE_MUST_PROPAGATE);
         } catch (RuntimeException) {
         }
 
@@ -374,7 +380,7 @@ final class AwsSecretsManagerAdapterTest extends TestCase
 
         try {
             $adapter->delete('api_key');
-            self::fail('The row failure must propagate.');
+            self::fail(self::ROW_FAILURE_MUST_PROPAGATE);
         } catch (RuntimeException) {
         }
 
@@ -403,7 +409,7 @@ final class AwsSecretsManagerAdapterTest extends TestCase
 
         try {
             $adapter->delete('api_key');
-            self::fail('The row failure must propagate.');
+            self::fail(self::ROW_FAILURE_MUST_PROPAGATE);
         } catch (RuntimeException $e) {
             self::assertSame(4778462883, $e->getCode());
         }
@@ -455,7 +461,7 @@ final class AwsSecretsManagerAdapterTest extends TestCase
 
         try {
             $adapter->store(new Secret(identifier: 'api_key', uid: 1));
-            self::fail('The row failure must propagate.');
+            self::fail(self::ROW_FAILURE_MUST_PROPAGATE);
         } catch (RuntimeException) {
         }
 
@@ -690,9 +696,9 @@ final class AwsSecretsManagerAdapterTest extends TestCase
 
         try {
             $adapter->store($this->envelopeSecret('api_key', 'adopted-again'));
-            self::fail('The row failure must propagate.');
+            self::fail(self::ROW_FAILURE_MUST_PROPAGATE);
         } catch (RuntimeException $e) {
-            self::assertSame(4778462882, $e->getCode(), 'the registry failure is the one rethrown');
+            self::assertSame(4778462882, $e->getCode(), self::REGISTRY_FAILURE_RETHROWN);
         }
 
         self::assertSame($orphan, $this->aws['api_key'], 'the adopted secret is put back, not destroyed');
@@ -718,7 +724,7 @@ final class AwsSecretsManagerAdapterTest extends TestCase
                     'restore' => $adapter->store((new Secret(identifier: 'api_key', uid: 1))->withExternalStorage('aws', 'eu-central-1:elsewhere/api_key')),
                     default   => $adapter->retrieve('api_key'),
                 };
-                self::fail($operation . ' must be refused.');
+                self::fail($operation . self::REFUSAL_EXPECTED_SUFFIX);
             } catch (AwsSecretsManagerException $e) {
                 self::assertSame(1794500014, $e->getCode(), $operation);
             }
@@ -743,7 +749,7 @@ final class AwsSecretsManagerAdapterTest extends TestCase
                 $operation === 'rotate'
                     ? $adapter->store($this->envelopeSecret('api_key', 'newer')->withUid(1))
                     : $adapter->delete('api_key');
-                self::fail($operation . ' must be refused.');
+                self::fail($operation . self::REFUSAL_EXPECTED_SUFFIX);
             } catch (AwsSecretsManagerException $e) {
                 self::assertSame(1794500011, $e->getCode(), $operation);
             }
@@ -779,7 +785,7 @@ final class AwsSecretsManagerAdapterTest extends TestCase
                 $operation === 'rotate'
                     ? $adapter->store($this->envelopeSecret('api_key', 'newer')->withUid(1))
                     : $adapter->delete('api_key');
-                self::fail($operation . ' must be refused.');
+                self::fail($operation . self::REFUSAL_EXPECTED_SUFFIX);
             } catch (AwsSecretsManagerException $e) {
                 self::assertSame(1794500011, $e->getCode(), $operation);
             }
@@ -942,7 +948,7 @@ final class AwsSecretsManagerAdapterTest extends TestCase
 
         try {
             $adapter->store($this->envelopeSecret('api_key', 'newer')->withUid(1));
-            self::fail('The row failure must propagate.');
+            self::fail(self::ROW_FAILURE_MUST_PROPAGATE);
         } catch (RuntimeException $e) {
             self::assertSame(4778462882, $e->getCode());
         }
@@ -990,7 +996,7 @@ final class AwsSecretsManagerAdapterTest extends TestCase
 
         try {
             $adapter->store($this->envelopeSecret('api_key', 'newer')->withUid(1));
-            self::fail('The row failure must propagate.');
+            self::fail(self::ROW_FAILURE_MUST_PROPAGATE);
         } catch (RuntimeException) {
         }
 
@@ -1009,7 +1015,7 @@ final class AwsSecretsManagerAdapterTest extends TestCase
 
         try {
             $adapter->store($this->envelopeSecret('api_key', 'newer')->withUid(1));
-            self::fail('The row failure must propagate.');
+            self::fail(self::ROW_FAILURE_MUST_PROPAGATE);
         } catch (RuntimeException) {
         }
 
@@ -1024,7 +1030,7 @@ final class AwsSecretsManagerAdapterTest extends TestCase
 
         try {
             $this->adapter()->store($this->envelopeSecret('api_key'));
-            self::fail('The row failure must propagate.');
+            self::fail(self::ROW_FAILURE_MUST_PROPAGATE);
         } catch (RuntimeException) {
         }
 
@@ -1044,7 +1050,7 @@ final class AwsSecretsManagerAdapterTest extends TestCase
 
         try {
             $adapter->store($this->envelopeSecret('api_key', 'adopted'));
-            self::fail('The row failure must propagate.');
+            self::fail(self::ROW_FAILURE_MUST_PROPAGATE);
         } catch (RuntimeException) {
         }
 
@@ -1108,7 +1114,7 @@ final class AwsSecretsManagerAdapterTest extends TestCase
 
         try {
             $this->adapter()->store($this->envelopeSecret('api_key'));
-            self::fail('The row failure must propagate.');
+            self::fail(self::ROW_FAILURE_MUST_PROPAGATE);
         } catch (RuntimeException) {
         }
 

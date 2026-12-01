@@ -52,6 +52,10 @@ final class VaultHttpClientTest extends TestCase
 
     private const NON_OBJECT_BODY_MESSAGE = 'request body must be a JSON object';
 
+    private const UNTRUSTED_URL = 'https://untrusted.other.com/data';
+
+    private const ALLOWLIST_REFUSAL_EXPECTED = 'Expected the allowlist to refuse the host.';
+
     /** @phpstan-ignore property.uninitialized */
     private VaultServiceInterface&MockObject $vaultService;
 
@@ -1485,7 +1489,7 @@ final class VaultHttpClientTest extends TestCase
                 secureHttpClientFactory: $this->httpClientFactory,
             );
 
-            $request = new Request('GET', 'https://untrusted.other.com/data');
+            $request = new Request('GET', self::UNTRUSTED_URL);
 
             $this->expectException(VaultException::class);
             $this->expectExceptionMessageMatches('/not in the allowed hosts list/');
@@ -1573,8 +1577,8 @@ final class VaultHttpClientTest extends TestCase
             );
 
             try {
-                $client->sendRequest(new Request('GET', 'https://untrusted.other.com/data'));
-                self::fail('Expected the allowlist to refuse the host.');
+                $client->sendRequest(new Request('GET', self::UNTRUSTED_URL));
+                self::fail(self::ALLOWLIST_REFUSAL_EXPECTED);
             } catch (VaultException $e) {
                 self::assertSame(VaultException::class, $e::class);
                 self::assertSame(1735858522, $e->getCode());
@@ -1670,8 +1674,8 @@ final class VaultHttpClientTest extends TestCase
             );
 
             try {
-                $client->sendRequest(new Request('GET', 'https://untrusted.other.com/data'));
-                self::fail('Expected the allowlist to refuse the host.');
+                $client->sendRequest(new Request('GET', self::UNTRUSTED_URL));
+                self::fail(self::ALLOWLIST_REFUSAL_EXPECTED);
             } catch (VaultException) {
             }
 
@@ -1789,8 +1793,8 @@ final class VaultHttpClientTest extends TestCase
             );
 
             try {
-                $client->sendRequest(new Request('POST', 'https://untrusted.other.com/data'));
-                self::fail('Expected the allowlist to refuse the host.');
+                $client->sendRequest(new Request('POST', self::UNTRUSTED_URL));
+                self::fail(self::ALLOWLIST_REFUSAL_EXPECTED);
             } catch (VaultException) {
             }
 

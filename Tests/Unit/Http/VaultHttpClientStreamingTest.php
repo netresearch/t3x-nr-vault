@@ -124,6 +124,10 @@ final class VaultHttpClientStreamingTest extends TestCase
     private const BUFFER_LIMIT_MESSAGE
         = 'Streaming transfer aborted: one step delivered more body than the 16 MiB streaming buffer holds';
 
+    private const CURL_WRITE_FAILURE = 'cURL error 23: Failure writing output to destination';
+
+    private const CURL_TRANSFER_CLOSED = 'cURL error 18: transfer closed';
+
     private VaultServiceInterface&MockObject $vaultService;
 
     private AuditLogServiceInterface&Stub $auditLogService;
@@ -395,7 +399,7 @@ final class VaultHttpClientStreamingTest extends TestCase
         $this->vaultService->expects(self::once())->method('retrieve')->willReturn('s3cret');
 
         $transfer = new StreamStubTransfer();
-        $failure  = new RequestException('cURL error 23: Failure writing output to destination', new Request('GET', self::API_URL));
+        $failure  = new RequestException(self::CURL_WRITE_FAILURE, new Request('GET', self::API_URL));
         $ticker   = new StreamStepTicker($transfer, [
             1 => static fn (StreamStubTransfer $t) => $t->deliverHead(200),
             2 => static function (StreamStubTransfer $t) use ($failure): void {
@@ -440,7 +444,7 @@ final class VaultHttpClientStreamingTest extends TestCase
         $this->vaultService->expects(self::once())->method('retrieve')->willReturn('s3cret');
 
         $transfer = new StreamStubTransfer();
-        $failure  = new RequestException('cURL error 23: Failure writing output to destination', new Request('GET', self::API_URL));
+        $failure  = new RequestException(self::CURL_WRITE_FAILURE, new Request('GET', self::API_URL));
         $ticker   = new StreamStepTicker($transfer, [
             1 => static fn (StreamStubTransfer $t) => $t->deliverHead(200),
             2 => static fn (StreamStubTransfer $t) => $t->deliverBytes('x'),
@@ -1077,13 +1081,13 @@ final class VaultHttpClientStreamingTest extends TestCase
     public static function transportRejections(): iterable
     {
         yield 'transport failure' => [
-            static fn (StreamStubTransfer $t) => $t->fail(new RequestException('cURL error 18: transfer closed', new Request('GET', self::API_URL))),
+            static fn (StreamStubTransfer $t) => $t->fail(new RequestException(self::CURL_TRANSFER_CLOSED, new Request('GET', self::API_URL))),
             1790475706,
         ];
         yield 'buffer limit' => [
             static function (StreamStubTransfer $t): void {
                 $t->deliverRefused(str_repeat("\0", 16 * 1024 * 1024 + 1));
-                $t->fail(new RequestException('cURL error 23: Failure writing output to destination', new Request('GET', self::API_URL)));
+                $t->fail(new RequestException(self::CURL_WRITE_FAILURE, new Request('GET', self::API_URL)));
             },
             1790487103,
         ];
@@ -1389,7 +1393,7 @@ final class VaultHttpClientStreamingTest extends TestCase
         $this->vaultService->expects(self::once())->method('retrieve')->willReturn('s3cret');
 
         $transfer = new StreamStubTransfer();
-        $failure  = new RequestException('cURL error 18: transfer closed', new Request('GET', self::API_URL));
+        $failure  = new RequestException(self::CURL_TRANSFER_CLOSED, new Request('GET', self::API_URL));
         $ticker   = new StreamStepTicker($transfer, [
             1 => static function (StreamStubTransfer $t) use ($failure): void {
                 $t->deliverHead(200);
@@ -1528,7 +1532,7 @@ final class VaultHttpClientStreamingTest extends TestCase
         $this->vaultService->expects(self::once())->method('retrieve')->willReturn('s3cret');
 
         $transfer = new StreamStubTransfer();
-        $failure  = new RequestException('cURL error 18: transfer closed', new Request('GET', self::API_URL));
+        $failure  = new RequestException(self::CURL_TRANSFER_CLOSED, new Request('GET', self::API_URL));
         $ticker   = new StreamStepTicker($transfer, [
             1 => static fn (StreamStubTransfer $t) => $t->deliverHead(200),
             2 => static fn (StreamStubTransfer $t) => $t->deliverBytes('partial'),
@@ -2229,12 +2233,14 @@ final class StreamThrowingSignal implements CancellationSignalInterface
  */
 final class StreamThrowingOnSendClient implements GuzzleClientInterface
 {
+    private const REFUSAL_MESSAGE = 'sendAsync refused the option set';
+
     /**
      * @param array<array-key, mixed> $options
      */
     public function send(RequestInterface $request, array $options = []): ResponseInterface
     {
-        throw new InvalidArgumentException('sendAsync refused the option set', 1790475901);
+        throw new InvalidArgumentException(self::REFUSAL_MESSAGE, 1790475901);
     }
 
     /**
@@ -2242,7 +2248,7 @@ final class StreamThrowingOnSendClient implements GuzzleClientInterface
      */
     public function sendAsync(RequestInterface $request, array $options = []): PromiseInterface
     {
-        throw new InvalidArgumentException('sendAsync refused the option set', 1790475901);
+        throw new InvalidArgumentException(self::REFUSAL_MESSAGE, 1790475901);
     }
 
     /**
@@ -2251,7 +2257,7 @@ final class StreamThrowingOnSendClient implements GuzzleClientInterface
      */
     public function request(string $method, $uri, array $options = []): ResponseInterface
     {
-        throw new InvalidArgumentException('sendAsync refused the option set', 1790475901);
+        throw new InvalidArgumentException(self::REFUSAL_MESSAGE, 1790475901);
     }
 
     /**
@@ -2260,7 +2266,7 @@ final class StreamThrowingOnSendClient implements GuzzleClientInterface
      */
     public function requestAsync(string $method, $uri, array $options = []): PromiseInterface
     {
-        throw new InvalidArgumentException('sendAsync refused the option set', 1790475901);
+        throw new InvalidArgumentException(self::REFUSAL_MESSAGE, 1790475901);
     }
 
     public function getConfig(?string $option = null): mixed

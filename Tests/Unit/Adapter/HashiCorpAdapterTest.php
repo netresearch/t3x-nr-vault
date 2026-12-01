@@ -38,6 +38,10 @@ final class HashiCorpAdapterTest extends TestCase
 {
     private const BINARY_VALUE = "cipher\x00\xff\x10text";
 
+    private const ROW_FAILURE_MUST_PROPAGATE = 'The row failure must propagate.';
+
+    private const REFUSAL_EXPECTED_SUFFIX = ' must be refused.';
+
     /** @var array<string, Secret> */
     private array $rows = [];
 
@@ -212,7 +216,7 @@ final class HashiCorpAdapterTest extends TestCase
 
         try {
             $this->adapter()->store($this->envelopeSecret('api_key'));
-            self::fail('The row failure must propagate.');
+            self::fail(self::ROW_FAILURE_MUST_PROPAGATE);
         } catch (RuntimeException $e) {
             self::assertSame('row write failed', $e->getMessage());
         }
@@ -231,7 +235,7 @@ final class HashiCorpAdapterTest extends TestCase
 
         try {
             $adapter->store($this->envelopeSecret('api_key', 'newer')->withUid(1));
-            self::fail('The row failure must propagate.');
+            self::fail(self::ROW_FAILURE_MUST_PROPAGATE);
         } catch (RuntimeException) {
         }
 
@@ -250,7 +254,7 @@ final class HashiCorpAdapterTest extends TestCase
 
         try {
             $adapter->store($this->envelopeSecret('api_key', 'newer')->withUid(1));
-            self::fail('The row failure must propagate.');
+            self::fail(self::ROW_FAILURE_MUST_PROPAGATE);
         } catch (RuntimeException) {
         }
 
@@ -265,7 +269,7 @@ final class HashiCorpAdapterTest extends TestCase
 
         try {
             $this->adapter()->store($this->envelopeSecret('api_key'));
-            self::fail('The row failure must propagate.');
+            self::fail(self::ROW_FAILURE_MUST_PROPAGATE);
         } catch (RuntimeException) {
         }
 
@@ -283,7 +287,7 @@ final class HashiCorpAdapterTest extends TestCase
 
         try {
             $adapter->delete('api_key');
-            self::fail('The row failure must propagate.');
+            self::fail(self::ROW_FAILURE_MUST_PROPAGATE);
         } catch (RuntimeException) {
         }
 
@@ -334,7 +338,7 @@ final class HashiCorpAdapterTest extends TestCase
 
         try {
             $adapter->store(new Secret(identifier: 'api_key', uid: 1));
-            self::fail('The row failure must propagate.');
+            self::fail(self::ROW_FAILURE_MUST_PROPAGATE);
         } catch (RuntimeException) {
         }
 
@@ -542,7 +546,7 @@ final class HashiCorpAdapterTest extends TestCase
 
         try {
             $adapter->store($this->envelopeSecret('api_key', 'adopted-again'));
-            self::fail('The row failure must propagate.');
+            self::fail(self::ROW_FAILURE_MUST_PROPAGATE);
         } catch (RuntimeException) {
         }
 
@@ -640,7 +644,7 @@ final class HashiCorpAdapterTest extends TestCase
                     'restore' => $adapter->store((new Secret(identifier: 'api_key', uid: 1))->withExternalStorage('hashicorp', 'secret/data/elsewhere/api_key')),
                     default   => $adapter->retrieve('api_key'),
                 };
-                self::fail($operation . ' must be refused.');
+                self::fail($operation . self::REFUSAL_EXPECTED_SUFFIX);
             } catch (HashiCorpException $e) {
                 self::assertSame(1794400015, $e->getCode(), $operation);
             }
@@ -665,7 +669,7 @@ final class HashiCorpAdapterTest extends TestCase
                 $operation === 'rotate'
                     ? $adapter->store($this->envelopeSecret('api_key', 'newer')->withUid(1))
                     : $adapter->delete('api_key');
-                self::fail($operation . ' must be refused.');
+                self::fail($operation . self::REFUSAL_EXPECTED_SUFFIX);
             } catch (HashiCorpException $e) {
                 self::assertSame(1794400012, $e->getCode(), $operation);
             }
@@ -687,7 +691,7 @@ final class HashiCorpAdapterTest extends TestCase
                 $operation === 'rotate'
                     ? $adapter->store($this->envelopeSecret('api_key', 'newer')->withUid(1))
                     : $adapter->delete('api_key');
-                self::fail($operation . ' must be refused.');
+                self::fail($operation . self::REFUSAL_EXPECTED_SUFFIX);
             } catch (HashiCorpException $e) {
                 self::assertSame(1794400012, $e->getCode(), $operation);
             }
@@ -859,7 +863,7 @@ final class HashiCorpAdapterTest extends TestCase
 
         try {
             $adapter->store($this->envelopeSecret('api_key', 'newer')->withUid(1));
-            self::fail('The row failure must propagate.');
+            self::fail(self::ROW_FAILURE_MUST_PROPAGATE);
         } catch (RuntimeException $e) {
             self::assertSame(4778462882, $e->getCode());
         }
@@ -896,7 +900,7 @@ final class HashiCorpAdapterTest extends TestCase
 
         try {
             $adapter->store($this->envelopeSecret('api_key', 'newer')->withUid(1));
-            self::fail('The row failure must propagate.');
+            self::fail(self::ROW_FAILURE_MUST_PROPAGATE);
         } catch (RuntimeException) {
         }
 
@@ -915,7 +919,7 @@ final class HashiCorpAdapterTest extends TestCase
 
         try {
             $adapter->store($this->envelopeSecret('api_key', 'newer')->withUid(1));
-            self::fail('The row failure must propagate.');
+            self::fail(self::ROW_FAILURE_MUST_PROPAGATE);
         } catch (RuntimeException) {
         }
 
@@ -930,7 +934,7 @@ final class HashiCorpAdapterTest extends TestCase
 
         try {
             $this->adapter()->store($this->envelopeSecret('api_key'));
-            self::fail('The row failure must propagate.');
+            self::fail(self::ROW_FAILURE_MUST_PROPAGATE);
         } catch (RuntimeException) {
         }
 
@@ -949,7 +953,7 @@ final class HashiCorpAdapterTest extends TestCase
 
         try {
             $adapter->store($this->envelopeSecret('api_key', 'newer')->withUid(1));
-            self::fail('The row failure must propagate.');
+            self::fail(self::ROW_FAILURE_MUST_PROPAGATE);
         } catch (RuntimeException) {
         }
 
@@ -969,7 +973,7 @@ final class HashiCorpAdapterTest extends TestCase
 
         try {
             $adapter->store($this->envelopeSecret('api_key', 'adopted'));
-            self::fail('The row failure must propagate.');
+            self::fail(self::ROW_FAILURE_MUST_PROPAGATE);
         } catch (RuntimeException) {
         }
 

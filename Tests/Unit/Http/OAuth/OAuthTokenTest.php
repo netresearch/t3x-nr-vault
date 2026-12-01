@@ -25,6 +25,10 @@ final class OAuthTokenTest extends TestCase
 {
     private const EXPIRY_OFFSET = '+1 hour';
 
+    private const EXPIRES_SOON = '+30 seconds';
+
+    private const EXPIRED_RECENTLY = '-30 seconds';
+
     #[Test]
     public function constructorSetsAllProperties(): void
     {
@@ -119,7 +123,7 @@ final class OAuthTokenTest extends TestCase
         $token = new OAuthToken(
             accessToken: 'test-token',
             tokenType: 'Bearer',
-            expiresAt: new DateTimeImmutable('+30 seconds'),
+            expiresAt: new DateTimeImmutable(self::EXPIRES_SOON),
         );
 
         // Without buffer, not expired
@@ -209,9 +213,9 @@ final class OAuthTokenTest extends TestCase
         yield 'positive limit with future timestamp' => ['+1 year', PHP_INT_MAX, true];
         yield 'negative limit with past timestamp' => ['-1 year', PHP_INT_MIN, false];
         yield 'negative limit with future timestamp' => ['+1 year', PHP_INT_MIN, false];
-        yield 'negative grace still active' => ['-30 seconds', -60, false];
+        yield 'negative grace still active' => [self::EXPIRED_RECENTLY, -60, false];
         yield 'negative grace exhausted' => ['-120 seconds', -60, true];
-        yield 'positive buffer covers expiry' => ['+30 seconds', 60, true];
+        yield 'positive buffer covers expiry' => [self::EXPIRES_SOON, 60, true];
         yield 'positive buffer has not reached expiry' => ['+120 seconds', 60, false];
         yield 'negative limit with pre-epoch timestamp' => ['@-1', PHP_INT_MIN, false];
     }
@@ -298,12 +302,12 @@ final class OAuthTokenTest extends TestCase
         }
 
         foreach ($failures as $name => $failure) {
-            yield $name . ' positive buffer reached' => ['+30 seconds', 60, true, $failure];
+            yield $name . ' positive buffer reached' => [self::EXPIRES_SOON, 60, true, $failure];
             yield $name . ' positive buffer future' => ['+120 seconds', 60, false, $failure];
-            yield $name . ' negative grace active' => ['-30 seconds', -60, false, $failure];
+            yield $name . ' negative grace active' => [self::EXPIRED_RECENTLY, -60, false, $failure];
             yield $name . ' negative grace exhausted' => ['-120 seconds', -60, true, $failure];
-            yield $name . ' zero buffer past' => ['-30 seconds', 0, true, $failure];
-            yield $name . ' zero buffer future' => ['+30 seconds', 0, false, $failure];
+            yield $name . ' zero buffer past' => [self::EXPIRED_RECENTLY, 0, true, $failure];
+            yield $name . ' zero buffer future' => [self::EXPIRES_SOON, 0, false, $failure];
         }
     }
 

@@ -35,6 +35,10 @@ final class HashiCorpKvClientTest extends TestCase
 
     private const SECRET_ID_ENV = 'NR_VAULT_TEST_KV_SECRET_ID';
 
+    private const API_KEY_DATA_PATH = '/v1/secret/data/typo3/api_key';
+
+    private const NOT_FOUND_BODY = '{"errors":[]}';
+
     protected function tearDown(): void
     {
         putenv(self::SECRET_ID_ENV);
@@ -53,14 +57,14 @@ final class HashiCorpKvClientTest extends TestCase
 
         self::assertSame(['k' => 'v'], $data);
         self::assertSame('GET', $http->requests[0]->getMethod());
-        self::assertSame(self::ADDRESS . '/v1/secret/data/typo3/api_key', (string) $http->requests[0]->getUri());
+        self::assertSame(self::ADDRESS . self::API_KEY_DATA_PATH, (string) $http->requests[0]->getUri());
         self::assertSame('static-token', $http->requests[0]->getHeaderLine('X-Vault-Token'));
     }
 
     #[Test]
     public function readReturnsNullForAMissingKey(): void
     {
-        $http = new RecordingHttpClient(new Response(404, [], '{"errors":[]}'));
+        $http = new RecordingHttpClient(new Response(404, [], self::NOT_FOUND_BODY));
 
         self::assertNull($this->client($http)->read('api_key'));
     }
@@ -95,7 +99,7 @@ final class HashiCorpKvClientTest extends TestCase
         $this->client($http)->write('api_key', ['k' => 'v']);
 
         self::assertSame('POST', $http->requests[0]->getMethod());
-        self::assertSame(self::ADDRESS . '/v1/secret/data/typo3/api_key', (string) $http->requests[0]->getUri());
+        self::assertSame(self::ADDRESS . self::API_KEY_DATA_PATH, (string) $http->requests[0]->getUri());
         self::assertSame(['data' => ['k' => 'v']], $http->bodyOf(0));
     }
 
@@ -122,7 +126,7 @@ final class HashiCorpKvClientTest extends TestCase
         $this->client($http)->create('api_key', ['k' => 'v']);
 
         self::assertSame('POST', $http->requests[0]->getMethod());
-        self::assertSame(self::ADDRESS . '/v1/secret/data/typo3/api_key', (string) $http->requests[0]->getUri());
+        self::assertSame(self::ADDRESS . self::API_KEY_DATA_PATH, (string) $http->requests[0]->getUri());
         self::assertSame(['options' => ['cas' => 0], 'data' => ['k' => 'v']], $http->bodyOf(0));
     }
 
@@ -146,7 +150,7 @@ final class HashiCorpKvClientTest extends TestCase
     #[Test]
     public function createTreatsAnyOther400AsAnOrdinaryRejection(): void
     {
-        $http = new RecordingHttpClient(new Response(400, [], '{"errors":["bad request"]}'), new Response(404, [], '{"errors":[]}'));
+        $http = new RecordingHttpClient(new Response(400, [], '{"errors":["bad request"]}'), new Response(404, [], self::NOT_FOUND_BODY));
 
         try {
             $this->client($http)->create('api_key', ['k' => 'v']);
@@ -247,9 +251,9 @@ final class HashiCorpKvClientTest extends TestCase
     public function destroyIfCurrentOfAMissingKeyIsFalse(): void
     {
         $http = new RecordingHttpClient(
-            new Response(404, [], '{"errors":[]}'),
-            new Response(404, [], '{"errors":[]}'),
-            new Response(404, [], '{"errors":[]}'),
+            new Response(404, [], self::NOT_FOUND_BODY),
+            new Response(404, [], self::NOT_FOUND_BODY),
+            new Response(404, [], self::NOT_FOUND_BODY),
         );
 
         self::assertFalse($this->client($http)->destroyIfCurrent('api_key', 1));
@@ -260,7 +264,7 @@ final class HashiCorpKvClientTest extends TestCase
     public function destroyIfCurrentRetriesAKeyThatIsNotVisibleYet(): void
     {
         $http = new RecordingHttpClient(
-            new Response(404, [], '{"errors":[]}'),
+            new Response(404, [], self::NOT_FOUND_BODY),
             RecordingHttpClient::json(200, ['data' => ['current_version' => 1]]),
             new Response(204),
         );

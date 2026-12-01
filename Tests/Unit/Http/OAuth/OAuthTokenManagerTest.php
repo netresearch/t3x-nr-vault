@@ -54,6 +54,8 @@ final class OAuthTokenManagerTest extends TestCase
 
     private const AUDIENCE = 'https://api.example.com';
 
+    private const JSON_CONTENT_TYPE = 'application/json';
+
     private OAuthTokenManager $subject;
 
     private VaultServiceInterface&MockObject $vaultService;
@@ -544,7 +546,7 @@ final class OAuthTokenManagerTest extends TestCase
 
                     return new Response(
                         200,
-                        ['Content-Type' => 'application/json'],
+                        ['Content-Type' => self::JSON_CONTENT_TYPE],
                         '{"access_token":"token-with-scope","expires_in":3600}',
                     );
                 },
@@ -596,7 +598,7 @@ final class OAuthTokenManagerTest extends TestCase
 
                     return new Response(
                         200,
-                        ['Content-Type' => 'application/json'],
+                        ['Content-Type' => self::JSON_CONTENT_TYPE],
                         '{"access_token":"token-' . $calls . '","expires_in":3600}',
                     );
                 },
@@ -720,7 +722,7 @@ final class OAuthTokenManagerTest extends TestCase
 
                     return new Response(
                         200,
-                        ['Content-Type' => 'application/json'],
+                        ['Content-Type' => self::JSON_CONTENT_TYPE],
                         '{"access_token":"refreshed-access-token","expires_in":3600}',
                     );
                 },
@@ -826,7 +828,7 @@ final class OAuthTokenManagerTest extends TestCase
 
                     return new Response(
                         200,
-                        ['Content-Type' => 'application/json'],
+                        ['Content-Type' => self::JSON_CONTENT_TYPE],
                         '{"access_token":"token-without-expiry","token_type":"Bearer"}',
                     );
                 },
@@ -868,7 +870,7 @@ final class OAuthTokenManagerTest extends TestCase
             ->willReturn(
                 new Response(
                     200,
-                    ['Content-Type' => 'application/json'],
+                    ['Content-Type' => self::JSON_CONTENT_TYPE],
                     '{"access_token":"token-without-type","expires_in":3600}',
                 ),
             );
@@ -905,7 +907,7 @@ final class OAuthTokenManagerTest extends TestCase
 
                     return new Response(
                         200,
-                        ['Content-Type' => 'application/json'],
+                        ['Content-Type' => self::JSON_CONTENT_TYPE],
                         '{"access_token":"token-with-audience","expires_in":3600}',
                     );
                 },
@@ -1757,7 +1759,7 @@ final class OAuthTokenManagerTest extends TestCase
             'application/x-www-form-urlencoded',
             $request->getHeaderLine('Content-Type'),
         );
-        self::assertSame('application/json', $request->getHeaderLine('Accept'));
+        self::assertSame(self::JSON_CONTENT_TYPE, $request->getHeaderLine('Accept'));
         parse_str((string) $request->getBody(), $actual);
         self::assertSame($expected, $actual);
     }
