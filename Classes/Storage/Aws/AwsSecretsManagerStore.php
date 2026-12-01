@@ -52,6 +52,12 @@ final class AwsSecretsManagerStore implements AwsSecretStoreInterface, AwsVersio
      */
     private const CREATE_RETRY_DELAYS_MICROSECONDS = [250_000, 500_000, 1_000_000, 2_000_000];
 
+    /** What redact() writes in place of a credential. */
+    private const REDACTED = '[REDACTED]';
+
+    /** The same, after the header or parameter name the pattern captured as $1. */
+    private const REDACTED_AFTER_NAME = '$1' . self::REDACTED;
+
     private ?SecretsManagerClient $client = null;
 
     /** @var Closure(int): void */
@@ -237,7 +243,7 @@ final class AwsSecretsManagerStore implements AwsSecretStoreInterface, AwsVersio
                 '/(X-Amz-(?:Credential|Signature|Security-Token)=)[^&\s"\']+/i',
                 '/(Signature=)[0-9a-f]{16,}/i',
             ],
-            ['[REDACTED]', '$1[REDACTED]', '$1[REDACTED]', '$1[REDACTED]'],
+            [self::REDACTED, self::REDACTED_AFTER_NAME, self::REDACTED_AFTER_NAME, self::REDACTED_AFTER_NAME],
             $message,
         );
     }

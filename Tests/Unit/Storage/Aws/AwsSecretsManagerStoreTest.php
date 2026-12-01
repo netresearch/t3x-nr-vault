@@ -462,6 +462,18 @@ final class AwsSecretsManagerStoreTest extends TestCase
     }
 
     #[Test]
+    public function redactKeepsTheHeaderAndParameterNames(): void
+    {
+        self::assertSame(
+            "id [REDACTED]; Authorization: [REDACTED]\n?X-Amz-Credential=[REDACTED]&X-Amz-Signature=[REDACTED]&Signature=[REDACTED]",
+            AwsSecretsManagerStore::redact(
+                'id ' . self::akia('ABCDEFGHIJKLMNOP') . '; Authorization: AWS4-HMAC-SHA256 Credential=x'
+                . "\n?X-Amz-Credential=AKIAZ%2F2026&X-Amz-Signature=abc123&Signature=0123456789abcdef0123",
+            ),
+        );
+    }
+
+    #[Test]
     public function reportsWhetherTheSdkIsInstalled(): void
     {
         self::assertTrue($this->store($this->json(200, []))->isSdkInstalled());

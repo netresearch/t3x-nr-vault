@@ -922,6 +922,30 @@ final class VaultServiceTest extends TestCase
     }
 
     #[Test]
+    public function retrieveDenialNamesTheReadOperationAndTheMissingPermission(): void
+    {
+        $access = $this->createMock(AccessControlServiceInterface::class);
+        $access->method('getCurrentActorUid')->willReturn(7);
+        $access->method('getCurrentActorType')->willReturn('backend');
+        $access->method('isCurrentActorAdmin')->willReturn(false);
+        $access->method('canRead')->willReturn(true);
+        $access->method('isGranted')->willReturn(false);
+
+        $subject = $this->createSubjectWith($access);
+        $this->adapter->method('retrieve')->willReturn($this->createSecretEntity('usable'));
+
+        $this->auditLogService
+            ->expects(self::once())
+            ->method('log')
+            ->with('usable', 'access_denied', false, 'Read access denied: missing secret.use permission');
+
+        $this->expectException(AccessDeniedException::class);
+        $this->expectExceptionMessageMatches('/^' . preg_quote('Access denied to secret "usable": missing secret.use permission', '/') . '$/D');
+
+        $subject->retrieve('usable');
+    }
+
+    #[Test]
     public function retrieveAllowsNonAdminBackendUserHoldingSecretUsePermission(): void
     {
         $secret = $this->createSecretEntity('usable');

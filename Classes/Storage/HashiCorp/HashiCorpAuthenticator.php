@@ -155,19 +155,20 @@ final class HashiCorpAuthenticator
      */
     private function login(string $url, #[SensitiveParameter] array $credentials, string $method): string
     {
-        $result = $this->http->request('POST', $url, null, $credentials, $method . ' login');
+        $operation = $method . ' login';
+        $result    = $this->http->request('POST', $url, null, $credentials, $operation);
         if ($result['status'] < 200 || $result['status'] >= 300) {
             throw HashiCorpException::loginRejected($method, $result['status']);
         }
 
         $auth = $result['json']['auth'] ?? null;
         if (!is_array($auth)) {
-            throw HashiCorpException::malformedResponse($method . ' login', 'response has no "auth" object');
+            throw HashiCorpException::malformedResponse($operation, 'response has no "auth" object');
         }
 
         $clientToken = $auth['client_token'] ?? null;
         if (!is_string($clientToken) || $clientToken === '') {
-            throw HashiCorpException::malformedResponse($method . ' login', 'response has no client token');
+            throw HashiCorpException::malformedResponse($operation, 'response has no client token');
         }
 
         $lease = $auth['lease_duration'] ?? 0;
