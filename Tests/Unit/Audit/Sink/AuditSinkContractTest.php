@@ -51,95 +51,20 @@ final class AuditSinkContractTest extends TestCase
         $identityCalls = 0;
         $brokenCalls   = 0;
         $healthyCalls  = 0;
-        $broken        = self::createStub(AuditSinkInterface::class);
-        $broken
-            ->method('getIdentifier')
-            ->willReturnCallback(
-                static function () use ($failure, &$identityCalls): string {
-                    ++$identityCalls;
-
-                    throw $failure;
-                },
-            );
-        if ($operation === 'enablement') {
-            $broken
-                ->method('isEnabled')
-                ->willThrowException(new RuntimeException('enablement failed'));
-        } else {
-            $broken->method('isEnabled')->willReturn(true);
-        }
-
         $publishMethod = match ($operation) {
             'anchor' => 'publishAnchor',
             'alert'  => 'publishAlert',
             default  => 'publish',
         };
-        $broken
-            ->method($publishMethod)
-            ->willReturnCallback(
-                static function () use ($operation, &$brokenCalls): void {
-                    ++$brokenCalls;
-                    if ($operation !== 'success-state') {
-                        throw new SimulatedFailureException(
-                            'https://user:password@example.test/publish',
-                            692441199,
-                        );
-                    }
-                },
-            );
-        $healthy = self::createStub(AuditSinkInterface::class);
-        $healthy->method('getIdentifier')->willReturn('healthy');
-        $healthy->method('isEnabled')->willReturn(true);
-        $healthy
-            ->method($publishMethod)
-            ->willReturnCallback(
-                static function () use (&$healthyCalls): void {
-                    ++$healthyCalls;
-                },
-            );
-        $successes = [];
-        $failures  = [];
-        $state     = self::createStub(SinkDeliveryStateRepositoryInterface::class);
-        $state
-            ->method('recordSuccess')
-            ->willReturnCallback(
-                static function (string $id) use (&$successes): void {
-                    $successes[] = $id;
-                },
-            );
-        $state
-            ->method('recordFailure')
-            ->willReturnCallback(
-                static function (
-                    string $id,
-                    string $message,
-                ) use (&$failures): void {
-                    $failures[] = [$id, $message];
-                },
-            );
-        $logs   = [];
-        $logger = self::createStub(LoggerInterface::class);
-        $logger
-            ->method('error')
-            ->willReturnCallback(
-                static function (
-                    string|Stringable $message,
-                    array $context,
-                ) use (&$logs): void {
-                    $logs[] = $context;
-                },
-            );
+        $broken     = $this->brokenIdentitySink($operation, $failure, $publishMethod, $identityCalls, $brokenCalls);
+        $healthy    = $this->countingHealthySink($publishMethod, $healthyCalls);
+        $successes  = [];
+        $failures   = [];
+        $state      = $this->recordingDeliveryState($successes, $failures);
+        $logs       = [];
+        $logger     = $this->contextRecordingLogger($logs);
         $alerts     = [];
-        $dispatcher = self::createStub(EventDispatcherInterface::class);
-        $dispatcher
-            ->method('dispatch')
-            ->willReturnCallback(
-                static function (object $event) use (&$alerts): object {
-                    $alerts[] = $event;
-
-                    return $event;
-                },
-            );
+        $dispatcher = $this->recordingDispatcher($alerts);
         $subject    = new AuditSinkRegistry([$broken, $healthy], $logger, $dispatcher, $state);
         $delivering = in_array(
             $operation,
@@ -196,29 +121,8 @@ final class AuditSinkContractTest extends TestCase
             );
         }
 
-        foreach ($logs as $context) {
-            self::assertArrayNotHasKey('sink', $context);
-            self::assertArrayNotHasKey('error', $context);
-            self::assertArrayHasKey('record', $context);
-            self::assertArrayHasKey('exception', $context);
-            self::assertStringNotContainsString(
-                'password',
-                json_encode($context, JSON_THROW_ON_ERROR),
-            );
-        }
-
-        foreach ($alerts as $event) {
-            self::assertInstanceOf(AuditIntegrityAlertEvent::class, $event);
-            self::assertSame(
-                AuditIntegrityReason::SinkFailure,
-                $event->getReason(),
-            );
-            self::assertArrayNotHasKey('sink', $event->getAlert()->context);
-            self::assertStringNotContainsString(
-                'password',
-                json_encode($event->getAlert(), JSON_THROW_ON_ERROR),
-            );
-        }
+        $this->assertLogsHidePrivateDetails($logs);
+        $this->assertAlertsHidePrivateDetails($alerts);
     }
 
     /**
@@ -468,5 +372,170 @@ final class AuditSinkContractTest extends TestCase
             crdate: 1750000000,
             context: [],
         );
+    }
+
+    /**
+     * A sink whose identity always throws; its publish call throws too,
+     * except in the `success-state` case.
+     */
+    private function brokenIdentitySink(
+        string $operation,
+        Throwable $failure,
+        string $publishMethod,
+        int &$identityCalls,
+        int &$brokenCalls,
+    ): AuditSinkInterface {
+        $broken = self::createStub(AuditSinkInterface::class);
+        $broken
+            ->method('getIdentifier')
+            ->willReturnCallback(
+                static function () use ($failure, &$identityCalls): string {
+                    ++$identityCalls;
+
+                    throw $failure;
+                },
+            );
+        if ($operation === 'enablement') {
+            $broken
+                ->method('isEnabled')
+                ->willThrowException(new RuntimeException('enablement failed'));
+        } else {
+            $broken->method('isEnabled')->willReturn(true);
+        }
+
+        $broken
+            ->method($publishMethod)
+            ->willReturnCallback(
+                static function () use ($operation, &$brokenCalls): void {
+                    ++$brokenCalls;
+                    if ($operation !== 'success-state') {
+                        throw new SimulatedFailureException(
+                            'https://user:password@example.test/publish',
+                            692441199,
+                        );
+                    }
+                },
+            );
+
+        return $broken;
+    }
+
+    private function countingHealthySink(string $publishMethod, int &$healthyCalls): AuditSinkInterface
+    {
+        $healthy = self::createStub(AuditSinkInterface::class);
+        $healthy->method('getIdentifier')->willReturn('healthy');
+        $healthy->method('isEnabled')->willReturn(true);
+        $healthy
+            ->method($publishMethod)
+            ->willReturnCallback(
+                static function () use (&$healthyCalls): void {
+                    ++$healthyCalls;
+                },
+            );
+
+        return $healthy;
+    }
+
+    /**
+     * @param list<string>                $successes
+     * @param list<array{string, string}> $failures
+     */
+    private function recordingDeliveryState(array &$successes, array &$failures): SinkDeliveryStateRepositoryInterface
+    {
+        $state = self::createStub(SinkDeliveryStateRepositoryInterface::class);
+        $state
+            ->method('recordSuccess')
+            ->willReturnCallback(
+                static function (string $id) use (&$successes): void {
+                    $successes[] = $id;
+                },
+            );
+        $state
+            ->method('recordFailure')
+            ->willReturnCallback(
+                static function (
+                    string $id,
+                    string $message,
+                ) use (&$failures): void {
+                    $failures[] = [$id, $message];
+                },
+            );
+
+        return $state;
+    }
+
+    /**
+     * @param list<array<mixed>> $logs
+     */
+    private function contextRecordingLogger(array &$logs): LoggerInterface
+    {
+        $logger = self::createStub(LoggerInterface::class);
+        $logger
+            ->method('error')
+            ->willReturnCallback(
+                static function (
+                    string|Stringable $message,
+                    array $context,
+                ) use (&$logs): void {
+                    $logs[] = $context;
+                },
+            );
+
+        return $logger;
+    }
+
+    /**
+     * @param list<object> $alerts
+     */
+    private function recordingDispatcher(array &$alerts): EventDispatcherInterface
+    {
+        $dispatcher = self::createStub(EventDispatcherInterface::class);
+        $dispatcher
+            ->method('dispatch')
+            ->willReturnCallback(
+                static function (object $event) use (&$alerts): object {
+                    $alerts[] = $event;
+
+                    return $event;
+                },
+            );
+
+        return $dispatcher;
+    }
+
+    /**
+     * @param list<array<mixed>> $logs
+     */
+    private function assertLogsHidePrivateDetails(array $logs): void
+    {
+        foreach ($logs as $context) {
+            self::assertArrayNotHasKey('sink', $context);
+            self::assertArrayNotHasKey('error', $context);
+            self::assertArrayHasKey('record', $context);
+            self::assertArrayHasKey('exception', $context);
+            self::assertStringNotContainsString(
+                'password',
+                json_encode($context, JSON_THROW_ON_ERROR),
+            );
+        }
+    }
+
+    /**
+     * @param list<object> $alerts
+     */
+    private function assertAlertsHidePrivateDetails(array $alerts): void
+    {
+        foreach ($alerts as $event) {
+            self::assertInstanceOf(AuditIntegrityAlertEvent::class, $event);
+            self::assertSame(
+                AuditIntegrityReason::SinkFailure,
+                $event->getReason(),
+            );
+            self::assertArrayNotHasKey('sink', $event->getAlert()->context);
+            self::assertStringNotContainsString(
+                'password',
+                json_encode($event->getAlert(), JSON_THROW_ON_ERROR),
+            );
+        }
     }
 }

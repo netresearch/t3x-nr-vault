@@ -97,36 +97,7 @@ final readonly class ApiSurfaceDiff
                 continue;
             }
 
-            $wasExtensionPoint = self::isExtensionPoint($before[$fqcn][self::DECLARATION_KEY] ?? '');
-
-            foreach ($members as $key => $line) {
-                if (!isset($before[$fqcn][$key])) {
-                    if ($wasExtensionPoint && str_starts_with($line, 'method ')) {
-                        $implementerBreaks[] = $fqcn . ' :: ' . $line;
-                    } else {
-                        $added[] = $fqcn . ' :: ' . $line;
-                    }
-
-                    continue;
-                }
-
-                $was = $before[$fqcn][$key];
-                if ($was === $line) {
-                    continue;
-                }
-
-                if ($key === self::DECLARATION_KEY && self::onlyGainedTheMark($was, $line)) {
-                    $added[] = $line;
-
-                    continue;
-                }
-
-                $changed[] = [
-                    'entry' => $fqcn . ' :: ' . $key,
-                    'was'   => $was,
-                    'now'   => $line,
-                ];
-            }
+            self::compareMembers($fqcn, $members, $before[$fqcn], $added, $changed, $implementerBreaks);
         }
 
         foreach ($before as $fqcn => $members) {
@@ -283,6 +254,56 @@ final readonly class ApiSurfaceDiff
         return !self::isExtensionPoint($was)
             && str_ends_with($was, ')')
             && $now === substr($was, 0, -1) . ', ' . self::EXTENSION_POINT_MARKER . ')';
+    }
+
+    /**
+     * Sorts the members of a class present in both renderings into the
+     * buckets.
+     *
+     * @param array<string, string>                                $members           the class's members after
+     * @param array<string, string>                                $beforeMembers     the class's members before
+     * @param list<string>                                         $added
+     * @param list<array{entry: string, was: string, now: string}> $changed
+     * @param list<string>                                         $implementerBreaks
+     */
+    private static function compareMembers(
+        string $fqcn,
+        array $members,
+        array $beforeMembers,
+        array &$added,
+        array &$changed,
+        array &$implementerBreaks,
+    ): void {
+        $wasExtensionPoint = self::isExtensionPoint($beforeMembers[self::DECLARATION_KEY] ?? '');
+
+        foreach ($members as $key => $line) {
+            if (!isset($beforeMembers[$key])) {
+                if ($wasExtensionPoint && str_starts_with($line, 'method ')) {
+                    $implementerBreaks[] = $fqcn . ' :: ' . $line;
+                } else {
+                    $added[] = $fqcn . ' :: ' . $line;
+                }
+
+                continue;
+            }
+
+            $was = $beforeMembers[$key];
+            if ($was === $line) {
+                continue;
+            }
+
+            if ($key === self::DECLARATION_KEY && self::onlyGainedTheMark($was, $line)) {
+                $added[] = $line;
+
+                continue;
+            }
+
+            $changed[] = [
+                'entry' => $fqcn . ' :: ' . $key,
+                'was'   => $was,
+                'now'   => $line,
+            ];
+        }
     }
 
     /**

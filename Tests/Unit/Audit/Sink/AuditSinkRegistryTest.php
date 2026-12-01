@@ -448,44 +448,16 @@ final class AuditSinkRegistryTest extends TestCase
         $sinkFailure     = new RuntimeException('synthetic sink unavailable');
         $loggerFailure   = new $loggerFailureClass('synthetic logger unavailable');
         $listenerFailure = new Error('synthetic listener unavailable');
-        $broken          = new SpyAuditSink(
-            'broken',
-            throwOnPublish: in_array($operation, ['entry', 'listener'], true) ? $sinkFailure : null,
-            throwOnAnchor: $operation === 'anchor' ? $sinkFailure : null,
-            throwOnAlert: $operation === 'alert' ? $sinkFailure : null,
-            throwOnIsEnabled: in_array($operation, ['enabled', 'identifiers'], true) ? $sinkFailure : null,
-        );
-        $healthy     = new SpyAuditSink('healthy');
-        $diagnostics = [];
-        $logger      = self::createStub(LoggerInterface::class);
-        $logger
-            ->method('error')
-            ->willReturnCallback(
-                static function (
-                    string|Stringable $message,
-                    array $context,
-                ) use (&$diagnostics, $operation, $loggerFailure): void {
-                    $diagnostics[] = ['message' => (string) $message, 'context' => $context];
-                    if ($operation !== 'listener' || count($diagnostics) % 2 === 0) {
-                        throw $loggerFailure;
-                    }
-                },
-            );
-        $events     = [];
-        $dispatcher = new ForwardingEventDispatcher(
-            static function (
-                AuditIntegrityAlertEvent $event,
-            ) use (&$events, $operation, $listenerFailure): void {
-                $events[] = $event;
-                if ($operation === 'listener') {
-                    throw $listenerFailure;
-                }
-            },
-        );
-        $state   = new RecordingDeliveryState();
-        $subject = $this->createSubject([$broken, $healthy], $logger, $dispatcher, $state);
-        $caught  = null;
-        $results = [];
+        $broken          = $this->sinkFailingOn($operation, $sinkFailure);
+        $healthy         = new SpyAuditSink('healthy');
+        $diagnostics     = [];
+        $logger          = $this->throwingDiagnosticLogger($operation, $loggerFailure, $diagnostics);
+        $events          = [];
+        $dispatcher      = $this->alertRecordingDispatcher($operation, $listenerFailure, $events);
+        $state           = new RecordingDeliveryState();
+        $subject         = $this->createSubject([$broken, $healthy], $logger, $dispatcher, $state);
+        $caught          = null;
+        $results         = [];
 
         try {
             // A second call also proves alert delivery releases its reentrancy guard.
@@ -523,6 +495,107 @@ final class AuditSinkRegistryTest extends TestCase
         self::assertSame(2, $subject->getFailureCount());
         self::assertSame(['broken' => 2], $subject->getFailureCountsBySink());
         self::assertCount($operation === 'alert' ? 0 : 2, $events);
+        $this->assertBrokenSinkAlerts($events);
+
+        self::assertCount($operation === 'listener' ? 4 : 2, $diagnostics);
+        $this->assertDiagnosticsNameTheFailure($operation, $diagnostics, $sinkFailure, $listenerFailure);
+
+        self::assertSame(
+            [
+                ['broken', $sinkFailure->getMessage()],
+                ['broken', $sinkFailure->getMessage()],
+            ],
+            $state->failures,
+        );
+        $delivering = in_array($operation, ['entry', 'listener', 'anchor', 'alert'], true);
+        self::assertSame(
+            $delivering ? ['healthy', 'healthy'] : [],
+            $state->successes,
+        );
+        self::assertSame(
+            in_array($operation, ['entry', 'listener'], true) ? 2 : 0,
+            $healthy->publishCalls,
+        );
+        self::assertSame($operation === 'anchor' ? 2 : 0, $healthy->anchorCalls);
+        self::assertSame($operation === 'alert' ? 2 : 0, $healthy->alertCalls);
+    }
+
+    /**
+     * @return iterable<string, array{string, class-string<Throwable>}>
+     */
+    public static function throwingDiagnosticOperations(): iterable
+    {
+        foreach (['entry', 'anchor', 'alert', 'enabled', 'identifiers', 'listener'] as $operation) {
+            yield $operation . '/RuntimeException' => [$operation, RuntimeException::class];
+            yield $operation . '/Error' => [$operation, Error::class];
+        }
+    }
+
+    private function sinkFailingOn(string $operation, Throwable $sinkFailure): SpyAuditSink
+    {
+        return new SpyAuditSink(
+            'broken',
+            throwOnPublish: in_array($operation, ['entry', 'listener'], true) ? $sinkFailure : null,
+            throwOnAnchor: $operation === 'anchor' ? $sinkFailure : null,
+            throwOnAlert: $operation === 'alert' ? $sinkFailure : null,
+            throwOnIsEnabled: in_array($operation, ['enabled', 'identifiers'], true) ? $sinkFailure : null,
+        );
+    }
+
+    /**
+     * Throws on every diagnostic, except every first of a pair in the
+     * `listener` case.
+     *
+     * @param list<array{message: string, context: array<mixed>}> $diagnostics
+     */
+    private function throwingDiagnosticLogger(
+        string $operation,
+        Throwable $loggerFailure,
+        array &$diagnostics,
+    ): LoggerInterface {
+        $logger = self::createStub(LoggerInterface::class);
+        $logger
+            ->method('error')
+            ->willReturnCallback(
+                static function (
+                    string|Stringable $message,
+                    array $context,
+                ) use (&$diagnostics, $operation, $loggerFailure): void {
+                    $diagnostics[] = ['message' => (string) $message, 'context' => $context];
+                    if ($operation !== 'listener' || count($diagnostics) % 2 === 0) {
+                        throw $loggerFailure;
+                    }
+                },
+            );
+
+        return $logger;
+    }
+
+    /**
+     * @param list<AuditIntegrityAlertEvent> $events
+     */
+    private function alertRecordingDispatcher(
+        string $operation,
+        Throwable $listenerFailure,
+        array &$events,
+    ): ForwardingEventDispatcher {
+        return new ForwardingEventDispatcher(
+            static function (
+                AuditIntegrityAlertEvent $event,
+            ) use (&$events, $operation, $listenerFailure): void {
+                $events[] = $event;
+                if ($operation === 'listener') {
+                    throw $listenerFailure;
+                }
+            },
+        );
+    }
+
+    /**
+     * @param list<AuditIntegrityAlertEvent> $events
+     */
+    private function assertBrokenSinkAlerts(array $events): void
+    {
         foreach ($events as $event) {
             self::assertSame(
                 AuditIntegrityReason::SinkFailure,
@@ -530,8 +603,17 @@ final class AuditSinkRegistryTest extends TestCase
             );
             self::assertSame('broken', $event->getAlert()->context['sink']);
         }
+    }
 
-        self::assertCount($operation === 'listener' ? 4 : 2, $diagnostics);
+    /**
+     * @param list<array{message: string, context: array<mixed>}> $diagnostics
+     */
+    private function assertDiagnosticsNameTheFailure(
+        string $operation,
+        array $diagnostics,
+        Throwable $sinkFailure,
+        Throwable $listenerFailure,
+    ): void {
         $record = match ($operation) {
             'anchor'                 => 'anchor',
             'alert'                  => 'alert',
@@ -572,36 +654,6 @@ final class AuditSinkRegistryTest extends TestCase
                     $diagnostic['context'],
                 );
             }
-        }
-
-        self::assertSame(
-            [
-                ['broken', $sinkFailure->getMessage()],
-                ['broken', $sinkFailure->getMessage()],
-            ],
-            $state->failures,
-        );
-        $delivering = in_array($operation, ['entry', 'listener', 'anchor', 'alert'], true);
-        self::assertSame(
-            $delivering ? ['healthy', 'healthy'] : [],
-            $state->successes,
-        );
-        self::assertSame(
-            in_array($operation, ['entry', 'listener'], true) ? 2 : 0,
-            $healthy->publishCalls,
-        );
-        self::assertSame($operation === 'anchor' ? 2 : 0, $healthy->anchorCalls);
-        self::assertSame($operation === 'alert' ? 2 : 0, $healthy->alertCalls);
-    }
-
-    /**
-     * @return iterable<string, array{string, class-string<Throwable>}>
-     */
-    public static function throwingDiagnosticOperations(): iterable
-    {
-        foreach (['entry', 'anchor', 'alert', 'enabled', 'identifiers', 'listener'] as $operation) {
-            yield $operation . '/RuntimeException' => [$operation, RuntimeException::class];
-            yield $operation . '/Error' => [$operation, Error::class];
         }
     }
 
