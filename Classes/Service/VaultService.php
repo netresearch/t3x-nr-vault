@@ -372,21 +372,7 @@ final readonly class VaultService implements VaultServiceInterface, SingletonInt
             return;
         }
 
-        if ($this->accessControlService->isGranted(VaultPermission::SecretUse)) {
-            return;
-        }
-
-        $this->auditLogService->log(
-            $identifier,
-            AuditAction::AccessDenied->value,
-            false,
-            'Read access denied: missing ' . VaultPermission::SecretUse->value . ' permission',
-        );
-
-        throw AccessDeniedException::forIdentifier(
-            $identifier,
-            'missing ' . VaultPermission::SecretUse->value . ' permission',
-        );
+        $this->assertOperationGranted(VaultPermission::SecretUse, $identifier, 'Read access');
     }
 
     /**

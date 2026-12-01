@@ -20,6 +20,7 @@ use Netresearch\NrVault\Tests\Unit\TestCase;
 use org\bovigo\vfs\vfsStream;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 
 #[CoversClass(HashiCorpAuthenticator::class)]
@@ -206,6 +207,32 @@ final class HashiCorpAuthenticatorTest extends TestCase
 
         $this->expectException(HashiCorpException::class);
         $this->expectExceptionCode(1794400008);
+
+        $this->authenticator($http, authMethod: 'approle', roleId: 'role-1')->token();
+    }
+
+    /**
+     * @return iterable<string, array{array<string, mixed>, string}>
+     */
+    public static function unusableLoginResponses(): iterable
+    {
+        yield 'no auth object' => [['data' => []], 'HashiCorp Vault approle login returned an unusable response: response has no "auth" object'];
+        yield 'no client token' => [['auth' => ['lease_duration' => 10]], 'HashiCorp Vault approle login returned an unusable response: response has no client token'];
+    }
+
+    /**
+     * @param array<string, mixed> $body
+     */
+    #[Test]
+    #[DataProvider('unusableLoginResponses')]
+    public function anUnusableLoginResponseNamesTheLoginAndTheGap(array $body, string $message): void
+    {
+        putenv(self::SECRET_ID_ENV . '=the-secret-id');
+        $http = new RecordingHttpClient(RecordingHttpClient::json(200, $body));
+
+        $this->expectException(HashiCorpException::class);
+        $this->expectExceptionCode(1794400008);
+        $this->expectExceptionMessageMatches('/^' . preg_quote($message, '/') . '$/D');
 
         $this->authenticator($http, authMethod: 'approle', roleId: 'role-1')->token();
     }
