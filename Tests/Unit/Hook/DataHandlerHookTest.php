@@ -2993,9 +2993,6 @@ final class DataHandlerHookTest extends TestCase
     }
 
     /**
-     * A workspace-aware tx_test with a vault field.
-     */
-    /**
      * Fails the first update (the clone reference write); later updates
      * (the blanking) fail with $blankFailure or apply to $copiedFields.
      *
@@ -3040,6 +3037,9 @@ final class DataHandlerHookTest extends TestCase
         return $connection;
     }
 
+    /**
+     * A workspace-aware tx_test with a vault field.
+     */
     private function mockVersionedTable(): void
     {
         $this->mockTcaSchemaForTable('tx_test', [
