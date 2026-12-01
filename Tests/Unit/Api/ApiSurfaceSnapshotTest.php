@@ -392,13 +392,11 @@ final class ApiSurfaceSnapshotTest extends TestCase
             }
         }
 
-        $own = array_values(array_unique(array_filter(
+        /** @var list<class-string> */
+        return array_values(array_unique(array_filter(
             $types,
             static fn (string $name): bool => str_starts_with($name, self::NAMESPACE_PREFIX),
         )));
-
-        /** @var list<class-string> $own */
-        return $own;
     }
 
     /**
