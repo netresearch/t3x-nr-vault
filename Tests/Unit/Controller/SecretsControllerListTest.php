@@ -73,6 +73,10 @@ final class SecretsControllerListTest extends TestCase
         yield 'disabled wanted, secret enabled' => [['identifier' => '', 'status' => 'disabled', 'owner' => 0], false];
         yield 'owner matches' => [['identifier' => '', 'status' => '', 'owner' => 7], true];
         yield 'other owner' => [['identifier' => '', 'status' => '', 'owner' => 8], false];
+        yield 'unknown status matches all' => [['identifier' => '', 'status' => 'foo', 'owner' => 0], true];
+        yield 'identifier and status combined, both match' => [['identifier' => 'shop', 'status' => 'active', 'owner' => 0], true];
+        yield 'identifier and status combined, status misses' => [['identifier' => 'shop', 'status' => 'disabled', 'owner' => 0], false];
+        yield 'owner -1 is no owner filter' => [['identifier' => '', 'status' => '', 'owner' => -1], true];
     }
 
     /**
