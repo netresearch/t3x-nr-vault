@@ -237,6 +237,58 @@ final class SecretTcaHookTest extends TestCase
     }
 
     #[Test]
+    public function preProcessJudgesAPlainIdentifierOnANewRecordAfterTrimming(): void
+    {
+        $fieldArray = [
+            // Untrimmed, the surrounding spaces would make the name invalid.
+            'identifier' => '  test_secret  ',
+        ];
+        $dataHandler = $this->createMock(DataHandler::class);
+
+        $this->hook->processDatamap_preProcessFieldArray(
+            $fieldArray,
+            self::TABLE,
+            'NEW123',
+            $dataHandler,
+        );
+
+        self::assertIsArray($fieldArray, self::NOT_ABORTED);
+    }
+
+    /**
+     * @return iterable<string, array{array<string, mixed>}>
+     */
+    public static function nonStringIdentifierProvider(): iterable
+    {
+        yield 'missing' => [[]];
+        yield 'integer' => [['identifier' => 42]];
+        yield 'null' => [['identifier' => null]];
+    }
+
+    /**
+     * @param array<string, mixed> $fieldArray
+     */
+    #[Test]
+    #[DataProvider('nonStringIdentifierProvider')]
+    public function preProcessRefusesANewRecordWithoutAStringIdentifier(array $fieldArray): void
+    {
+        $dataHandler = $this->createMock(DataHandler::class);
+        $this->auditService
+            ->expects(self::once())
+            ->method('log')
+            ->with('', 'access_denied', false, 'Create denied: identifier rejected by IdentifierValidator');
+
+        $this->hook->processDatamap_preProcessFieldArray(
+            $fieldArray,
+            self::TABLE,
+            'NEW123',
+            $dataHandler,
+        );
+
+        self::assertNull($fieldArray, 'a NEW record without a string identifier must be refused');
+    }
+
+    #[Test]
     public function afterDatabaseOperationsIgnoresOtherTables(): void
     {
         $dataHandler = $this->createMock(DataHandler::class);

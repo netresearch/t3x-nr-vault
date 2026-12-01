@@ -142,7 +142,11 @@ final readonly class Rfc5424Formatter
         foreach ($alert->context as $key => $value) {
             // Prefix so a context key can never collide with (or override) one
             // of the fixed params above.
-            $params['ctx_' . $key] = is_bool($value) ? ($value ? 'true' : 'false') : (string) $value;
+            if (is_bool($value)) {
+                $value = $value ? 'true' : 'false';
+            }
+
+            $params['ctx_' . $key] = (string) $value;
         }
 
         $sd = $this->buildStructuredData(self::SD_ID_ALERT, $params);
