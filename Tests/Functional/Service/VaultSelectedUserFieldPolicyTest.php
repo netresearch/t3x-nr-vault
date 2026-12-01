@@ -31,6 +31,10 @@ use TYPO3\TestingFramework\Core\Functional\FunctionalTestCase;
  */
 final class VaultSelectedUserFieldPolicyTest extends FunctionalTestCase
 {
+    private const SELECTED_ONLY_TSCONFIG = 'page.selected_only = selected';
+
+    private const AMBIENT_ONLY_TSCONFIG = 'page.ambient_only = ambient';
+
     protected array $testExtensionsToLoad = [
         'netresearch/nr-vault',
         '../../Tests/Functional/Fixtures/Extensions/nr_vault_permission_config',
@@ -108,8 +112,8 @@ final class VaultSelectedUserFieldPolicyTest extends FunctionalTestCase
         bool $selectedExpected,
         bool $ambientExpected,
     ): void {
-        $selected      = $this->login(2, 'page.selected_only = selected');
-        $ambient       = $this->login($ambientUid, 'page.ambient_only = ambient');
+        $selected      = $this->login(2, self::SELECTED_ONLY_TSCONFIG);
+        $ambient       = $this->login($ambientUid, self::AMBIENT_ONLY_TSCONFIG);
         $context       = GeneralUtility::makeInstance(Context::class);
         $ambientAspect = $context->getAspect('backend.user');
         $workspace     = $context->getAspect('workspace');
@@ -182,8 +186,8 @@ final class VaultSelectedUserFieldPolicyTest extends FunctionalTestCase
     #[Test]
     public function selectedUserWithoutGlobalAccountRetainsNativeDefaultsAndAmbientContext(): void
     {
-        $selected = $this->login(2, 'page.selected_only = selected');
-        $ambient  = $this->login(3, 'page.ambient_only = ambient');
+        $selected = $this->login(2, self::SELECTED_ONLY_TSCONFIG);
+        $ambient  = $this->login(3, self::AMBIENT_ONLY_TSCONFIG);
         $context  = GeneralUtility::makeInstance(Context::class);
         $aspect   = $context->getAspect('backend.user');
         $runtime  = GeneralUtility::makeInstance(CacheManager::class)->getCache('runtime');
@@ -327,8 +331,8 @@ final class VaultSelectedUserFieldPolicyTest extends FunctionalTestCase
         bool $selectedExpected,
         bool $ambientExpected,
     ): void {
-        $selected       = $this->login(2, 'page.selected_only = selected');
-        $ambient        = $this->login($ambientUid, 'page.ambient_only = ambient');
+        $selected       = $this->login(2, self::SELECTED_ONLY_TSCONFIG);
+        $ambient        = $this->login($ambientUid, self::AMBIENT_ONLY_TSCONFIG);
         $subject        = new VaultFieldPermissionService();
         $first          = $this->selectedConfig($subject, $selected);
         $firstSnapshot  = $this->snapshot($first);
@@ -375,7 +379,7 @@ final class VaultSelectedUserFieldPolicyTest extends FunctionalTestCase
             2,
             'page.vault.permissions.extension_default.field.reveal = 1',
         );
-        $ambient = $this->login(3, 'page.ambient_only = ambient');
+        $ambient = $this->login(3, self::AMBIENT_ONLY_TSCONFIG);
         (new ReflectionProperty(
             BackendUserAuthentication::class,
             'userTsConfig',

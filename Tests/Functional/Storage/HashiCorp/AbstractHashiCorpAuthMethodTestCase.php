@@ -25,6 +25,8 @@ use TYPO3\CMS\Core\Database\ConnectionPool;
  */
 abstract class AbstractHashiCorpAuthMethodTestCase extends AbstractHashiCorpContainerTestCase
 {
+    private const KV_DATA_PATH_PREFIX = '/v1/secret/data/typo3/';
+
     #[Test]
     public function aSecretRoundTripsThroughVaultAndTheRowKeepsNoEnvelope(): void
     {
@@ -173,7 +175,7 @@ abstract class AbstractHashiCorpAuthMethodTestCase extends AbstractHashiCorpCont
     public function dataOfSomebodyElseAtTheKvPathIsNeitherOverwrittenNorDestroyed(bool $auditFails): void
     {
         $identifier = $this->newIdentifier();
-        $this->server->admin('POST', '/v1/secret/data/typo3/' . $identifier, ['data' => ['theirs' => 'somebody-elses-value']]);
+        $this->server->admin('POST', self::KV_DATA_PATH_PREFIX . $identifier, ['data' => ['theirs' => 'somebody-elses-value']]);
         $service = $this->get(VaultServiceInterface::class);
 
         $connection = $this->get(ConnectionPool::class)->getConnectionForTable('tx_nrvault_secret');
@@ -233,7 +235,7 @@ abstract class AbstractHashiCorpAuthMethodTestCase extends AbstractHashiCorpCont
         $service    = $this->get(VaultServiceInterface::class);
         $service->store($identifier, 'value');
 
-        $this->server->admin('POST', '/v1/secret/data/typo3/' . $identifier, ['data' => ['identifier' => $identifier, 'format' => 1, 'encrypted_value' => '***not base64***']]);
+        $this->server->admin('POST', self::KV_DATA_PATH_PREFIX . $identifier, ['data' => ['identifier' => $identifier, 'format' => 1, 'encrypted_value' => '***not base64***']]);
 
         $service->delete($identifier);
 
@@ -249,7 +251,7 @@ abstract class AbstractHashiCorpAuthMethodTestCase extends AbstractHashiCorpCont
         $service->store($identifier, 'value');
 
         $foreign = ['identifier' => 'somebody_else', 'format' => 1, 'theirs' => 'kept'];
-        $this->server->admin('POST', '/v1/secret/data/typo3/' . $identifier, ['data' => $foreign]);
+        $this->server->admin('POST', self::KV_DATA_PATH_PREFIX . $identifier, ['data' => $foreign]);
 
         $failure = $this->thrownBy(static fn () => $service->delete($identifier));
 

@@ -63,6 +63,10 @@ final class ArchitectureTest
 
     private const SELECTOR_INTERFACE_REGEX = '/.*Interface$/';
 
+    private const NAMESPACE_ROOT = 'Netresearch\NrVault';
+
+    private const NAMESPACE_TESTS = 'Netresearch\NrVault\Tests';
+
     // =========================================================================
     // IMMUTABILITY RULES - Security-critical classes must be immutable
     // =========================================================================
@@ -221,10 +225,10 @@ final class ArchitectureTest
     public function testOnlySecureHttpClientFactoryInstantiatesGuzzleClient(): BuildStep
     {
         return PHPat::rule()
-            ->classes(Selector::inNamespace('Netresearch\NrVault'))
+            ->classes(Selector::inNamespace(self::NAMESPACE_ROOT))
             ->excluding(
                 Selector::classname(SecureHttpClientFactory::class),
-                Selector::inNamespace('Netresearch\NrVault\Tests'),
+                Selector::inNamespace(self::NAMESPACE_TESTS),
             )
             ->shouldNot()
             ->dependOn()
@@ -265,11 +269,11 @@ final class ArchitectureTest
     public function testAuditAnchorNeverUsesCoreRegistry(): BuildStep
     {
         return PHPat::rule()
-            ->classes(Selector::inNamespace('Netresearch\NrVault'))
+            ->classes(Selector::inNamespace(self::NAMESPACE_ROOT))
             ->excluding(
                 Selector::classname(BreakGlassState::class),
                 Selector::classname(SinkDeliveryStateRepository::class),
-                Selector::inNamespace('Netresearch\NrVault\Tests'),
+                Selector::inNamespace(self::NAMESPACE_TESTS),
             )
             ->shouldNot()
             ->dependOn()
@@ -575,8 +579,8 @@ final class ArchitectureTest
     public function testSharedTestInfrastructureDoesNotLeakIntoProduction(): BuildStep
     {
         return PHPat::rule()
-            ->classes(Selector::inNamespace('Netresearch\NrVault'))
-            ->excluding(Selector::inNamespace('Netresearch\NrVault\Tests'))
+            ->classes(Selector::inNamespace(self::NAMESPACE_ROOT))
+            ->excluding(Selector::inNamespace(self::NAMESPACE_TESTS))
             ->shouldNot()->dependOn()
             ->classes(
                 Selector::inNamespace('Netresearch\NrVault\Tests\Unit\Traits'),

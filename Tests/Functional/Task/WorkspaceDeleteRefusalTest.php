@@ -34,6 +34,8 @@ final class WorkspaceDeleteRefusalTest extends AbstractVaultFunctionalTestCase
 
     private const WORKSPACE = 1;
 
+    private const WORKSPACE_TITLE = 'Workspace record';
+
     /** @var list<string> */
     protected array $testExtensionsToLoad = [
         'netresearch/nr-vault',
@@ -117,7 +119,7 @@ final class WorkspaceDeleteRefusalTest extends AbstractVaultFunctionalTestCase
         $liveUid = (int) $connection->lastInsertId();
         $connection->insert(self::TABLE, [
             'pid'         => 1,
-            'title'       => 'Workspace record',
+            'title'       => self::WORKSPACE_TITLE,
             'api_key'     => $identifier,
             't3ver_wsid'  => self::WORKSPACE,
             't3ver_oid'   => $liveUid,
@@ -156,7 +158,7 @@ final class WorkspaceDeleteRefusalTest extends AbstractVaultFunctionalTestCase
         $liveUid = (int) $connection->lastInsertId();
         $connection->insert(self::TABLE, [
             'pid'         => 1,
-            'title'       => 'Workspace record',
+            'title'       => self::WORKSPACE_TITLE,
             'api_key'     => $versionId,
             't3ver_wsid'  => self::WORKSPACE,
             't3ver_oid'   => $liveUid,
@@ -191,7 +193,7 @@ final class WorkspaceDeleteRefusalTest extends AbstractVaultFunctionalTestCase
         $connection = $this->getConnectionPool()->getConnectionForTable(self::TABLE);
         $connection->insert(self::TABLE, [
             'pid'         => 1,
-            'title'       => 'Workspace record',
+            'title'       => self::WORKSPACE_TITLE,
             'api_key'     => $identifier,
             't3ver_wsid'  => self::WORKSPACE,
             't3ver_oid'   => 0,

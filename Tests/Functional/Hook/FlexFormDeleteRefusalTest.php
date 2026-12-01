@@ -22,6 +22,8 @@ use TYPO3\CMS\Core\Utility\GeneralUtility;
 #[CoversClass(FlexFormVaultHook::class)]
 final class FlexFormDeleteRefusalTest extends AbstractVaultFunctionalTestCase
 {
+    private const DELETED_FLAG_QUERY = 'SELECT deleted FROM tx_nrvault_secret WHERE identifier = ?';
+
     /** @var list<string> */
     protected array $testExtensionsToLoad = ['netresearch/nr-vault', __DIR__ . '/../Fixtures/Extensions/nr_vault_test'];
 
@@ -175,7 +177,7 @@ final class FlexFormDeleteRefusalTest extends AbstractVaultFunctionalTestCase
                 ->getConnectionPool()
                 ->getConnectionForTable('tx_nrvault_secret')
                 ->fetchOne(
-                    'SELECT deleted FROM tx_nrvault_secret WHERE identifier = ?',
+                    self::DELETED_FLAG_QUERY,
                     [$second],
                 ),
             'The second reference must actually be deleted in storage.',
@@ -232,7 +234,7 @@ final class FlexFormDeleteRefusalTest extends AbstractVaultFunctionalTestCase
                 ->getConnectionPool()
                 ->getConnectionForTable('tx_nrvault_secret')
                 ->fetchOne(
-                    'SELECT deleted FROM tx_nrvault_secret WHERE identifier = ?',
+                    self::DELETED_FLAG_QUERY,
                     [$identifier],
                 ),
             'The native row must stay available to the other live record.',
@@ -718,7 +720,7 @@ final class FlexFormDeleteRefusalTest extends AbstractVaultFunctionalTestCase
             ->getConnectionPool()
             ->getConnectionForTable('tx_nrvault_secret')
             ->fetchOne(
-                'SELECT deleted FROM tx_nrvault_secret WHERE identifier = ?',
+                self::DELETED_FLAG_QUERY,
                 [$identifier],
             );
         self::assertIsNumeric(

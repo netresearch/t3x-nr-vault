@@ -38,18 +38,22 @@ $ordinaryElement = static fn (string $name, string $label): string => '<' . $nam
                             <type>input</type>
                         </config>
                     </' . $name . '>';
+// One element per line, indented to the <el> body below.
+$elements = implode("\n                    ", [
+    $vaultSecretElement('apiKey', 'API Key'),
+    $vaultSecretElement('apiKey0', 'First key'),
+    $vaultSecretElement('apiKey1', 'Second key'),
+    $vaultSecretElement('apiKey2', 'Third key'),
+    $ordinaryElement('note', 'Note'),
+    $ordinaryElement('reference', 'Reference'),
+]);
 $dataStructure = '<T3DataStructure>
     <sheets>
         <sDEF>
             <ROOT>
                 <type>array</type>
                 <el>
-                    ' . $vaultSecretElement('apiKey', 'API Key') . '
-                    ' . $vaultSecretElement('apiKey0', 'First key') . '
-                    ' . $vaultSecretElement('apiKey1', 'Second key') . '
-                    ' . $vaultSecretElement('apiKey2', 'Third key') . '
-                    ' . $ordinaryElement('note', 'Note') . '
-                    ' . $ordinaryElement('reference', 'Reference') . '
+                    ' . $elements . '
                     <endpoints>
                         <title>Endpoints</title>
                         <type>array</type>

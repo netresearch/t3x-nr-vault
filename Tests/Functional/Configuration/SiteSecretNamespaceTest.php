@@ -43,6 +43,10 @@ use TYPO3\CMS\Core\Utility\GeneralUtility;
 #[CoversClass(SiteConfigurationVaultProcessor::class)]
 final class SiteSecretNamespaceTest extends AbstractVaultFunctionalTestCase
 {
+    private const PAYMENT_KEY_PLACEHOLDER = '%vault(payment_key)%';
+
+    private const MAIN_SITE_CONFIG_PATH = '/typo3conf/sites/main';
+
     protected ?string $backendUserFixture = __DIR__ . '/../Controller/Fixtures/be_users.csv';
 
     #[Test]
@@ -55,7 +59,7 @@ final class SiteSecretNamespaceTest extends AbstractVaultFunctionalTestCase
         $this->storeCanonical('site:main:payment_key', 'synthetic-main');
         $this->storeCanonical('site:other:payment_key', 'synthetic-other');
         $processor = new SiteConfigurationVaultProcessor($service, new NullLogger());
-        $config    = ['key' => '%vault(payment_key)%'];
+        $config    = ['key' => self::PAYMENT_KEY_PLACEHOLDER];
         self::assertSame(
             ['key' => 'synthetic-main'],
             $processor->processConfiguration($config, $main),
@@ -230,7 +234,7 @@ final class SiteSecretNamespaceTest extends AbstractVaultFunctionalTestCase
             'The global credential is independently readable.',
         );
         $processor = new SiteConfigurationVaultProcessor($service, new NullLogger());
-        $config    = ['key' => '%vault(payment_key)%'];
+        $config    = ['key' => self::PAYMENT_KEY_PLACEHOLDER];
         self::assertSame(
             $config,
             $processor->processConfiguration($config, $main),
@@ -259,7 +263,7 @@ final class SiteSecretNamespaceTest extends AbstractVaultFunctionalTestCase
         self::assertSame(
             ['key' => 'synthetic-global'],
             $processor->processConfiguration(
-                ['key' => '%vault(payment_key)%'],
+                ['key' => self::PAYMENT_KEY_PLACEHOLDER],
                 $main,
             ),
         );
@@ -272,12 +276,12 @@ final class SiteSecretNamespaceTest extends AbstractVaultFunctionalTestCase
         $this->storeCanonical('site:main:payment_key', 'synthetic-first');
         self::assertTrue(
             GeneralUtility::rmdir(
-                $this->instancePath . '/typo3conf/sites/main',
+                $this->instancePath . self::MAIN_SITE_CONFIG_PATH,
                 true,
             ),
         );
         self::assertDirectoryDoesNotExist(
-            $this->instancePath . '/typo3conf/sites/main',
+            $this->instancePath . self::MAIN_SITE_CONFIG_PATH,
         );
         self::assertArrayNotHasKey(
             'main',
@@ -370,7 +374,7 @@ final class SiteSecretNamespaceTest extends AbstractVaultFunctionalTestCase
         $this->configureSite('main', 1);
         $this->storeCanonical('site:main:payment_key', 'synthetic-original');
         rename(
-            $this->instancePath . '/typo3conf/sites/main',
+            $this->instancePath . self::MAIN_SITE_CONFIG_PATH,
             $this->instancePath . '/typo3conf/sites/renamed',
         );
         $finder = $this->get(SiteFinder::class);
@@ -540,7 +544,7 @@ final class SiteSecretNamespaceTest extends AbstractVaultFunctionalTestCase
         $service->store('site:other:payment_key', 'synthetic-other');
         $this->setUpBackendUser(3);
         $processor = new SiteConfigurationVaultProcessor($service, new NullLogger());
-        $config    = ['key' => '%vault(payment_key)%'];
+        $config    = ['key' => self::PAYMENT_KEY_PLACEHOLDER];
         self::assertSame(
             ['key' => 'synthetic-main'],
             $processor->processConfiguration($config, $main),
