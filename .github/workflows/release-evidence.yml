@@ -227,7 +227,7 @@ jobs:
           # before the command runs, so a producer that crashed at startup leaves
           # a zero-byte artifact — that is an absent producer, and the collector
           # must see it as absent rather than as a corrupt report.
-          stage_if_present() { [ -s "$1" ] && cp "$1" "stage/$2" || true; }
+          stage_if_present() { local src="$1" dest="$2"; [ -s "$src" ] && cp "$src" "stage/$dest" || true; }
           stage_if_present .Build/logs/junit.xml            junit-unit.xml
           stage_if_present .Build/logs/junit-fuzz.xml       junit-fuzz.xml
           stage_if_present .Build/logs/junit-functional.xml junit-functional.xml
@@ -579,7 +579,7 @@ jobs:
             echo "::notice::Coverage production incomplete or unsuccessful — publishing no coverage input; the bundle records the coverage checks as absent."
             exit 0
           fi
-          stage_if_present() { [ -s "$1" ] && cp "$1" "stage/$2" || true; }
+          stage_if_present() { local src="$1" dest="$2"; [ -s "$src" ] && cp "$src" "stage/$dest" || true; }
           stage_if_present .Build/coverage/clover.xml        clover.xml
           stage_if_present .Build/coverage/coverage-text.txt coverage-text.txt
           find stage -type f | sort
@@ -704,7 +704,7 @@ jobs:
           set -euo pipefail
           mkdir -p stage
           # See the `checks` job: only non-empty artifacts are staged.
-          stage_if_present() { [ -s "$1" ] && cp "$1" "stage/$2" || true; }
+          stage_if_present() { local src="$1" dest="$2"; [ -s "$src" ] && cp "$src" "stage/$dest" || true; }
           stage_if_present .Build/infection/infection.json          infection.json
           stage_if_present .Build/infection/summary.log             infection-summary.log
           find stage -type f | sort
@@ -812,7 +812,7 @@ jobs:
           set -euo pipefail
           mkdir -p stage
           # See the `checks` job: only non-empty artifacts are staged.
-          stage_if_present() { [ -s "$1" ] && cp "$1" "stage/$2" || true; }
+          stage_if_present() { local src="$1" dest="$2"; [ -s "$src" ] && cp "$src" "stage/$dest" || true; }
           stage_if_present .Build/infection-security/infection.json infection-security.json
           find stage -type f | sort
 
