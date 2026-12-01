@@ -183,7 +183,7 @@ final class OAuthTokenManagerCancellableTest extends TestCase
 
         $transfer = new TokenTransfer();
         // Never settles: the only way out of the loop is the signal.
-        $ticker = new TokenLoopTicker(static function (): void {});
+        $ticker = new TokenLoopTicker($this->noOpTick());
 
         $rows    = [];
         $subject = $this->managerWith($transfer, $ticker, $rows);
@@ -221,7 +221,7 @@ final class OAuthTokenManagerCancellableTest extends TestCase
         $this->blockingClient = $blockingClient;
 
         $rows    = [];
-        $subject = $this->managerWith($transfer, new TokenLoopTicker(static function (): void {}), $rows);
+        $subject = $this->managerWith($transfer, new TokenLoopTicker($this->noOpTick()), $rows);
 
         // Question 1 (pre-read): false. Question 2 (pre-send): true.
         try {
@@ -249,7 +249,7 @@ final class OAuthTokenManagerCancellableTest extends TestCase
 
         $transfer = new TokenTransfer();
         $rows     = [];
-        $subject  = $this->managerWith($transfer, new TokenLoopTicker(static function (): void {}), $rows);
+        $subject  = $this->managerWith($transfer, new TokenLoopTicker($this->noOpTick()), $rows);
 
         try {
             $subject->getAccessToken($this->config(), new TokenAlreadyCancelledSignal());
@@ -273,7 +273,7 @@ final class OAuthTokenManagerCancellableTest extends TestCase
         // Budget zero: the deadline has passed on the loop's first check.
         $subject = $this->managerWith(
             $transfer,
-            new TokenLoopTicker(static function (): void {}),
+            new TokenLoopTicker($this->noOpTick()),
             $rows,
             wallClockBudgetSeconds: 0.0,
         );
@@ -370,7 +370,7 @@ final class OAuthTokenManagerCancellableTest extends TestCase
 
         $transfer = new TokenTransfer();
         $rows     = [];
-        $subject  = $this->managerWith($transfer, new TokenLoopTicker(static function (): void {}), $rows);
+        $subject  = $this->managerWith($transfer, new TokenLoopTicker($this->noOpTick()), $rows);
 
         $config = OAuthConfig::refreshToken(
             tokenEndpoint: self::TOKEN_ENDPOINT,
@@ -478,6 +478,19 @@ final class OAuthTokenManagerCancellableTest extends TestCase
         self::assertSame('oauth_token_request', $action);
         self::assertFalse($success);
         self::assertSame(self::IDLE_EXHAUSTED_MESSAGE, $error);
+    }
+
+    /**
+     * A tick callback with no action, for tests where the signal, the
+     * deadline or the transfer stub ends the loop.
+     *
+     * @return Closure(): void
+     */
+    private function noOpTick(): Closure
+    {
+        return static function (): void {
+            // No action per tick: the loop must end for another reason.
+        };
     }
 
     /**

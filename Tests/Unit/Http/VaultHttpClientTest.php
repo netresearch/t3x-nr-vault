@@ -1641,6 +1641,7 @@ final class VaultHttpClientTest extends TestCase
             $client->sendRequest(new Request('GET', 'file:///etc/passwd'));
             self::fail('Expected the scheme guard to refuse a file:// URI.');
         } catch (VaultException) {
+            // Expected: the call above must throw; self::fail() reports a silent success.
         }
 
         self::assertSame(
@@ -1673,6 +1674,7 @@ final class VaultHttpClientTest extends TestCase
                 $client->sendRequest(new Request('GET', 'https://untrusted.other.com/data'));
                 self::fail('Expected the allowlist to refuse the host.');
             } catch (VaultException) {
+                // Expected: the call above must throw; self::fail() reports a silent success.
             }
 
             self::assertSame(
@@ -1729,6 +1731,7 @@ final class VaultHttpClientTest extends TestCase
                 ->sendRequest(new Request('POST', self::API_URL));
             self::fail('Expected the missing secret to refuse the send.');
         } catch (SecretNotFoundException) {
+            // Expected: the call above must throw; self::fail() reports a silent success.
         }
 
         self::assertCount(1, $rows);
@@ -1792,6 +1795,7 @@ final class VaultHttpClientTest extends TestCase
                 $client->sendRequest(new Request('POST', 'https://untrusted.other.com/data'));
                 self::fail('Expected the allowlist to refuse the host.');
             } catch (VaultException) {
+                // Expected: the call above must throw; self::fail() reports a silent success.
             }
 
             self::assertInstanceOf(HttpCallContext::class, $context);

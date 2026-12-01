@@ -233,6 +233,7 @@ final class HashiCorpAdapterTest extends TestCase
             $adapter->store($this->envelopeSecret('api_key', 'newer')->withUid(1));
             self::fail('The row failure must propagate.');
         } catch (RuntimeException) {
+            // Expected: the call above must throw; self::fail() reports a silent success.
         }
 
         self::assertArrayHasKey('api_key', $this->vault);
@@ -252,6 +253,7 @@ final class HashiCorpAdapterTest extends TestCase
             $adapter->store($this->envelopeSecret('api_key', 'newer')->withUid(1));
             self::fail('The row failure must propagate.');
         } catch (RuntimeException) {
+            // Expected: the call above must throw; self::fail() reports a silent success.
         }
 
         self::assertSame($before, $this->vault['api_key']);
@@ -267,6 +269,7 @@ final class HashiCorpAdapterTest extends TestCase
             $this->adapter()->store($this->envelopeSecret('api_key'));
             self::fail('The row failure must propagate.');
         } catch (RuntimeException) {
+            // Expected: the call above must throw; self::fail() reports a silent success.
         }
 
         self::assertArrayHasKey('api_key', $this->vault, 'a row refers to the object now');
@@ -285,6 +288,7 @@ final class HashiCorpAdapterTest extends TestCase
             $adapter->delete('api_key');
             self::fail('The row failure must propagate.');
         } catch (RuntimeException) {
+            // Expected: the call above must throw; self::fail() reports a silent success.
         }
 
         self::assertSame($before, $this->vault['api_key']);
@@ -336,6 +340,7 @@ final class HashiCorpAdapterTest extends TestCase
             $adapter->store(new Secret(identifier: 'api_key', uid: 1));
             self::fail('The row failure must propagate.');
         } catch (RuntimeException) {
+            // Expected: the call above must throw; self::fail() reports a silent success.
         }
 
         self::assertSame($before, $this->vault['api_key']);
@@ -544,6 +549,7 @@ final class HashiCorpAdapterTest extends TestCase
             $adapter->store($this->envelopeSecret('api_key', 'adopted-again'));
             self::fail('The row failure must propagate.');
         } catch (RuntimeException) {
+            // Expected: the call above must throw; self::fail() reports a silent success.
         }
 
         self::assertSame($orphan, $this->vaultRead('api_key'), 'the adopted object is put back, not destroyed');
@@ -898,6 +904,7 @@ final class HashiCorpAdapterTest extends TestCase
             $adapter->store($this->envelopeSecret('api_key', 'newer')->withUid(1));
             self::fail('The row failure must propagate.');
         } catch (RuntimeException) {
+            // Expected: the call above must throw; self::fail() reports a silent success.
         }
 
         self::assertCount(1, $this->warnings);
@@ -917,6 +924,7 @@ final class HashiCorpAdapterTest extends TestCase
             $adapter->store($this->envelopeSecret('api_key', 'newer')->withUid(1));
             self::fail('The row failure must propagate.');
         } catch (RuntimeException) {
+            // Expected: the call above must throw; self::fail() reports a silent success.
         }
 
         self::assertSame(['identifier' => 'api_key', 'format' => 1, 'winner' => true], $this->vaultRead('api_key'));
@@ -932,6 +940,7 @@ final class HashiCorpAdapterTest extends TestCase
             $this->adapter()->store($this->envelopeSecret('api_key'));
             self::fail('The row failure must propagate.');
         } catch (RuntimeException) {
+            // Expected: the call above must throw; self::fail() reports a silent success.
         }
 
         self::assertSame(['identifier' => 'api_key', 'format' => 1, 'winner' => true], $this->vaultRead('api_key'));
@@ -951,6 +960,7 @@ final class HashiCorpAdapterTest extends TestCase
             $adapter->store($this->envelopeSecret('api_key', 'newer')->withUid(1));
             self::fail('The row failure must propagate.');
         } catch (RuntimeException) {
+            // Expected: the call above must throw; self::fail() reports a silent success.
         }
 
         self::assertEquals($before, $this->vault['api_key'], 'the previous envelope is back although Vault reorders the keys');
@@ -971,6 +981,7 @@ final class HashiCorpAdapterTest extends TestCase
             $adapter->store($this->envelopeSecret('api_key', 'adopted'));
             self::fail('The row failure must propagate.');
         } catch (RuntimeException) {
+            // Expected: the call above must throw; self::fail() reports a silent success.
         }
 
         self::assertEquals($orphan, $this->vault['api_key']);

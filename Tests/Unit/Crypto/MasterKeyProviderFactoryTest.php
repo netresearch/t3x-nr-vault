@@ -367,14 +367,20 @@ final class MasterKeyProviderFactoryTest extends TestCase
                 return str_repeat('k', 32);
             }
 
-            public function storeMasterKey(#[SensitiveParameter] string $key): void {}
+            public function storeMasterKey(#[SensitiveParameter] string $key): void
+            {
+                // This test double never persists a key.
+            }
 
             public function generateMasterKey(): string
             {
                 return str_repeat('n', 32);
             }
 
-            public static function clearCachedKey(): void {}
+            public static function clearCachedKey(): void
+            {
+                // This test double caches no key, so there is nothing to clear.
+            }
         };
     }
 }

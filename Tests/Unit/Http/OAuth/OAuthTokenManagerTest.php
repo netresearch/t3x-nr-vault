@@ -1306,6 +1306,7 @@ final class OAuthTokenManagerTest extends TestCase
             $subject->getAccessToken($config);
             self::fail('Expected the transport failure to throw.');
         } catch (OAuthException) {
+            // Expected: the call above must throw; self::fail() reports a silent success.
         }
 
         self::assertCount(1, $rows);
