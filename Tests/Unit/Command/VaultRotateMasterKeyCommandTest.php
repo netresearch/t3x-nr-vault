@@ -64,6 +64,8 @@ final class VaultRotateMasterKeyCommandTest extends TestCase
 
     private const OUTPUT_UNEXPECTED_ERROR = 'Unexpected error';
 
+    private const OUTPUT_ROLLED_BACK = 'rolled back';
+
     private SecretRepositoryInterface&MockObject $secretRepository;
 
     private EncryptionServiceInterface&MockObject $encryptionService;
@@ -398,7 +400,7 @@ final class VaultRotateMasterKeyCommandTest extends TestCase
 
         self::assertSame(1, $exitCode);
         self::assertStringContainsString('external-secret', $this->commandTester->getDisplay());
-        self::assertStringContainsString('rolled back', $this->commandTester->getDisplay());
+        self::assertStringContainsString(self::OUTPUT_ROLLED_BACK, $this->commandTester->getDisplay());
     }
 
     #[Test]
@@ -434,7 +436,7 @@ final class VaultRotateMasterKeyCommandTest extends TestCase
 
         self::assertSame(1, $exitCode);
         self::assertStringContainsString('external-secret', $this->commandTester->getDisplay());
-        self::assertStringContainsString('rolled back', $this->commandTester->getDisplay());
+        self::assertStringContainsString(self::OUTPUT_ROLLED_BACK, $this->commandTester->getDisplay());
     }
 
     #[Test]
@@ -900,7 +902,7 @@ final class VaultRotateMasterKeyCommandTest extends TestCase
         ]);
 
         self::assertSame(1, $exitCode);
-        self::assertStringContainsString('rolled back', $this->commandTester->getDisplay());
+        self::assertStringContainsString(self::OUTPUT_ROLLED_BACK, $this->commandTester->getDisplay());
         // Every rotation attempt is audited, the rolled-back one included: the
         // start row alone would read as a rotation still in progress.
         self::assertSame([AuditAction::MasterKeyRotateEnd->value, false], end($auditRows));

@@ -29,6 +29,12 @@ final class ExtensionConfigurationTest extends TestCase
 {
     use EnvironmentSandboxTrait;
 
+    private const WRAPPED_KEY_PATH = '/secure/wrapped.key';
+
+    private const LOG_DIRECTORY_SEGMENT = '/log/';
+
+    private const EMPTY_STRING_CASE = 'empty string';
+
     private Typo3ExtensionConfiguration&MockObject $typo3Config;
 
     protected function setUp(): void
@@ -186,7 +192,7 @@ final class ExtensionConfigurationTest extends TestCase
         yield 'explicitly off' => [0, 0];
         yield 'negative' => [-5, 0];
         yield 'non-numeric' => ['admin', 0];
-        yield 'empty string' => ['', 0];
+        yield self::EMPTY_STRING_CASE => ['', 0];
         yield 'array' => [[991], 0];
         yield 'null' => [null, 0];
     }
@@ -596,7 +602,7 @@ final class ExtensionConfigurationTest extends TestCase
                 'authMethod'            => 'token',
                 'transitMount'          => 'platform/transit',
                 'transitKeyName'        => 'master-key',
-                'transitWrappedKeyPath' => '/secure/wrapped.key',
+                'transitWrappedKeyPath' => self::WRAPPED_KEY_PATH,
                 'tokenEnvVar'           => 'MY_VAULT_TOKEN',
             ]]);
 
@@ -605,7 +611,7 @@ final class ExtensionConfigurationTest extends TestCase
         self::assertSame('https://vault.example.com:8200', $result->address);
         self::assertSame('platform/transit', $result->mount);
         self::assertSame('master-key', $result->keyName);
-        self::assertSame('/secure/wrapped.key', $result->wrappedKeyPath);
+        self::assertSame(self::WRAPPED_KEY_PATH, $result->wrappedKeyPath);
         self::assertSame('MY_VAULT_TOKEN', $result->tokenEnvVar);
         self::assertTrue($result->isComplete());
     }
@@ -617,19 +623,19 @@ final class ExtensionConfigurationTest extends TestCase
         // must be enough — this also proves the var-path fallback stays lazy. The
         // fallback itself is covered by the functional counterpart of this test.
         $this->typo3Config->method('get')->willReturn(['hashicorp' => [
-            'transitWrappedKeyPath' => '/secure/wrapped.key',
+            'transitWrappedKeyPath' => self::WRAPPED_KEY_PATH,
         ]]);
 
         $result = (new ExtensionConfiguration($this->typo3Config))->getTransitConfig();
 
-        self::assertSame('/secure/wrapped.key', $result->wrappedKeyPath);
+        self::assertSame(self::WRAPPED_KEY_PATH, $result->wrappedKeyPath);
     }
 
     #[Test]
     public function getTransitConfigIsIncompleteWithoutAnAddress(): void
     {
         $this->typo3Config->method('get')->willReturn(['hashicorp' => [
-            'transitWrappedKeyPath' => '/secure/wrapped.key',
+            'transitWrappedKeyPath' => self::WRAPPED_KEY_PATH,
         ]]);
 
         $result = (new ExtensionConfiguration($this->typo3Config))->getTransitConfig();
@@ -1024,7 +1030,7 @@ final class ExtensionConfigurationTest extends TestCase
      */
     public static function unusableIdentProvider(): iterable
     {
-        yield 'empty string' => [''];
+        yield self::EMPTY_STRING_CASE => [''];
         yield 'whitespace only' => ['   '];
         yield 'null' => [null];
         yield 'non-string' => [42];
@@ -1062,7 +1068,7 @@ final class ExtensionConfigurationTest extends TestCase
         $config = new ExtensionConfiguration($this->typo3Config);
 
         self::assertStringEndsWith(
-            '/log/' . ExtensionConfiguration::DEFAULT_AUDIT_SINK_FILE_BASENAME,
+            self::LOG_DIRECTORY_SEGMENT . ExtensionConfiguration::DEFAULT_AUDIT_SINK_FILE_BASENAME,
             $config->getAuditSinkFilePath(),
         );
     }
@@ -1076,7 +1082,7 @@ final class ExtensionConfigurationTest extends TestCase
         $config = new ExtensionConfiguration($this->typo3Config);
 
         self::assertStringEndsWith(
-            '/log/' . ExtensionConfiguration::DEFAULT_AUDIT_SINK_FILE_BASENAME,
+            self::LOG_DIRECTORY_SEGMENT . ExtensionConfiguration::DEFAULT_AUDIT_SINK_FILE_BASENAME,
             $config->getAuditSinkFilePath(),
         );
     }
@@ -1086,7 +1092,7 @@ final class ExtensionConfigurationTest extends TestCase
      */
     public static function blankPathProvider(): iterable
     {
-        yield 'empty string' => [''];
+        yield self::EMPTY_STRING_CASE => [''];
         yield 'whitespace only' => ['  '];
         yield 'null' => [null];
         yield 'non-string' => [123];
@@ -1110,7 +1116,7 @@ final class ExtensionConfigurationTest extends TestCase
         $config = new ExtensionConfiguration($this->typo3Config);
 
         self::assertStringEndsWith(
-            '/log/' . ExtensionConfiguration::DEFAULT_AUDIT_SINK_ANCHOR_BASENAME,
+            self::LOG_DIRECTORY_SEGMENT . ExtensionConfiguration::DEFAULT_AUDIT_SINK_ANCHOR_BASENAME,
             $config->getAuditSinkAnchorPath(),
         );
     }

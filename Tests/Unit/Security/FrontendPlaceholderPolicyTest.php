@@ -49,6 +49,10 @@ final class FrontendPlaceholderPolicyTest extends TestCase
 {
     private const IDENTIFIER = 'published_key';
 
+    private const PLACEHOLDER_OPEN = '%vault(';
+
+    private const SITE_BASE_URL = 'https://example.com/';
+
     private FrontendPlaceholderPolicy $subject;
 
     protected function setUp(): void
@@ -83,7 +87,7 @@ final class FrontendPlaceholderPolicyTest extends TestCase
     public function identifierPublishedInSetupArrayIsResolvable(): void
     {
         $cObj = $this->contentObjectRenderer($this->frontendRequest([
-            'lib.' => ['apiKey.' => ['value' => '%vault(' . self::IDENTIFIER . ')%']],
+            'lib.' => ['apiKey.' => ['value' => self::PLACEHOLDER_OPEN . self::IDENTIFIER . ')%']],
         ]));
 
         self::assertTrue($this->subject->isResolvable(self::IDENTIFIER, $cObj));
@@ -94,8 +98,8 @@ final class FrontendPlaceholderPolicyTest extends TestCase
     public function siteSettingsPublishIdentifiers(): void
     {
         $site = new Site('acme', 1, [
-            'base'     => 'https://example.com/',
-            'settings' => ['payment' => ['key' => '%vault(' . self::IDENTIFIER . ')%']],
+            'base'     => self::SITE_BASE_URL,
+            'settings' => ['payment' => ['key' => self::PLACEHOLDER_OPEN . self::IDENTIFIER . ')%']],
         ]);
         $cObj = $this->contentObjectRenderer($this->frontendRequest()->withAttribute('site', $site));
 
@@ -283,7 +287,7 @@ final class FrontendPlaceholderPolicyTest extends TestCase
     {
         $GLOBALS['TYPO3_REQUEST'] = $staleType === 'be'
             ? $this->backendRequest()
-            : $this->frontendRequest(['lib.' => ['x' => '%vault(' . self::IDENTIFIER . ')%']]);
+            : $this->frontendRequest(['lib.' => ['x' => self::PLACEHOLDER_OPEN . self::IDENTIFIER . ')%']]);
 
         $cObj = $this->createMock(ContentObjectRenderer::class);
         $cObj->method('getRequest')->willThrowException(
@@ -446,8 +450,8 @@ final class FrontendPlaceholderPolicyTest extends TestCase
     public function siteConfigurationOutsideSettingsPublishesIdentifiers(): void
     {
         $site = new Site('acme', 1, [
-            'base'         => 'https://example.com/',
-            'websiteTitle' => '%vault(' . self::IDENTIFIER . ')%',
+            'base'         => self::SITE_BASE_URL,
+            'websiteTitle' => self::PLACEHOLDER_OPEN . self::IDENTIFIER . ')%',
         ]);
         $cObj = $this->contentObjectRenderer($this->frontendRequest()->withAttribute('site', $site));
 
@@ -463,12 +467,12 @@ final class FrontendPlaceholderPolicyTest extends TestCase
     #[Test]
     public function deeplyNestedSiteSettingsAreStillHarvestedThroughTheFlatView(): void
     {
-        $tree = ['value' => '%vault(' . self::IDENTIFIER . ')%'];
+        $tree = ['value' => self::PLACEHOLDER_OPEN . self::IDENTIFIER . ')%'];
         for ($i = 0; $i < 40; ++$i) {
             $tree = ['level' => $tree];
         }
 
-        $site = new Site('acme', 1, ['base' => 'https://example.com/', 'settings' => $tree]);
+        $site = new Site('acme', 1, ['base' => self::SITE_BASE_URL, 'settings' => $tree]);
         $cObj = $this->contentObjectRenderer($this->frontendRequest()->withAttribute('site', $site));
 
         self::assertTrue($this->subject->isResolvable(self::IDENTIFIER, $cObj));
@@ -478,7 +482,7 @@ final class FrontendPlaceholderPolicyTest extends TestCase
     public function everyIdentifierOfASitePublishesNotJustTheFirst(): void
     {
         $site = new Site('acme', 1, [
-            'base'   => 'https://example.com/',
+            'base'   => self::SITE_BASE_URL,
             'first'  => '%vault(first_site_key)%',
             'second' => '%vault(second_site_key)%',
         ]);
@@ -511,7 +515,7 @@ final class FrontendPlaceholderPolicyTest extends TestCase
     public function unavailableSetupArrayYieldsAnEmptySetWithoutThrowing(): void
     {
         // getSetupArray() throws 1666513645 when the array was never set.
-        $request = (new ServerRequest('https://example.com/'))
+        $request = (new ServerRequest(self::SITE_BASE_URL))
             ->withAttribute('applicationType', SystemEnvironmentBuilder::REQUESTTYPE_FE)
             ->withAttribute('frontend.typoscript', new FrontendTypoScript(new RootNode(), [], [], []));
 
@@ -521,7 +525,7 @@ final class FrontendPlaceholderPolicyTest extends TestCase
     #[Test]
     public function requestWithoutTypoScriptOrSiteResolvesNothing(): void
     {
-        $request = (new ServerRequest('https://example.com/'))
+        $request = (new ServerRequest(self::SITE_BASE_URL))
             ->withAttribute('applicationType', SystemEnvironmentBuilder::REQUESTTYPE_FE);
 
         self::assertFalse($this->subject->isResolvable(self::IDENTIFIER, $this->contentObjectRenderer($request)));
@@ -556,7 +560,7 @@ final class FrontendPlaceholderPolicyTest extends TestCase
         $this->initializeWebEnvironment(cli: true);
 
         $cObj = $this->contentObjectRenderer($this->frontendRequest([
-            'lib.' => ['apiKey.' => ['value' => '%vault(' . self::IDENTIFIER . ')%']],
+            'lib.' => ['apiKey.' => ['value' => self::PLACEHOLDER_OPEN . self::IDENTIFIER . ')%']],
         ]));
 
         self::assertTrue($this->subject->isResolvable(self::IDENTIFIER, $cObj), 'a published identifier still resolves');
@@ -574,7 +578,7 @@ final class FrontendPlaceholderPolicyTest extends TestCase
     {
         $this->initializeWebEnvironment(cli: true);
 
-        $request = (new ServerRequest('https://example.com/'))
+        $request = (new ServerRequest(self::SITE_BASE_URL))
             ->withAttribute('applicationType', SystemEnvironmentBuilder::REQUESTTYPE_CLI);
 
         self::assertFalse($this->subject->isResolvable('anything_at_all', $this->contentObjectRenderer($request)));
@@ -602,7 +606,7 @@ final class FrontendPlaceholderPolicyTest extends TestCase
         $this->initializeWebEnvironment(cli: true);
 
         $subject = $this->policy(legacyCli: true);
-        $request = (new ServerRequest('https://example.com/'))
+        $request = (new ServerRequest(self::SITE_BASE_URL))
             ->withAttribute('applicationType', SystemEnvironmentBuilder::REQUESTTYPE_FE);
 
         self::assertTrue($subject->isResolvable('anything_at_all', $this->contentObjectRenderer($request)));
@@ -636,7 +640,7 @@ final class FrontendPlaceholderPolicyTest extends TestCase
             ->willThrowException(new RuntimeException('configuration unavailable', 1754000001));
 
         $subject = new FrontendPlaceholderPolicy($extensionConfiguration);
-        $request = (new ServerRequest('https://example.com/'))
+        $request = (new ServerRequest(self::SITE_BASE_URL))
             ->withAttribute('applicationType', SystemEnvironmentBuilder::REQUESTTYPE_FE);
 
         self::assertFalse($subject->isResolvable('anything_at_all', $this->contentObjectRenderer($request)));
@@ -701,7 +705,7 @@ final class FrontendPlaceholderPolicyTest extends TestCase
         $listener($event);
 
         self::assertStringNotContainsString(
-            '%vault(',
+            self::PLACEHOLDER_OPEN,
             (string) $event->getContent(),
             'The harvester missed an identifier the listener matched',
         );
@@ -746,7 +750,7 @@ final class FrontendPlaceholderPolicyTest extends TestCase
         $frontendTypoScript = new FrontendTypoScript(new RootNode(), [], [], []);
         $frontendTypoScript->setSetupArray($setup);
 
-        return (new ServerRequest('https://example.com/'))
+        return (new ServerRequest(self::SITE_BASE_URL))
             ->withAttribute('applicationType', SystemEnvironmentBuilder::REQUESTTYPE_FE)
             ->withAttribute('frontend.typoscript', $frontendTypoScript);
     }
@@ -768,7 +772,7 @@ final class FrontendPlaceholderPolicyTest extends TestCase
      */
     private function eidRequest(): ServerRequestInterface
     {
-        return (new ServerRequest('https://example.com/'))
+        return (new ServerRequest(self::SITE_BASE_URL))
             ->withAttribute('applicationType', SystemEnvironmentBuilder::REQUESTTYPE_FE);
     }
 

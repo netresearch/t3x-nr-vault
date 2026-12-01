@@ -48,6 +48,16 @@ final class VersionCheckTest extends TestCase
 {
     use DoctorFindingTrait;
 
+    private const EXTENSION_VERSION = '1.4.0';
+
+    private const SUPPORTED_RANGE = '13.4.0-14.99.99';
+
+    private const RUNNING_VERSION = '14.3.5';
+
+    private const UNSUPPORTED_VERSION = '12.4.8';
+
+    private const CARET_CONSTRAINT = '^13.4';
+
     /**
      * The id is what a crash of this check is reported under (`check.crashed`
      * carries it) and what a CI gate allow-lists, so it is external API.
@@ -107,25 +117,25 @@ final class VersionCheckTest extends TestCase
     #[Test]
     public function aReadableExtensionVersionPassesAndIsNamedInTheReport(): void
     {
-        $finding = $this->extensionVersionFinding('1.4.0');
+        $finding = $this->extensionVersionFinding(self::EXTENSION_VERSION);
 
         self::assertSame(FindingSeverity::Pass, $finding->severity);
-        self::assertStringContainsString('1.4.0', $finding->summary);
-        self::assertSame('1.4.0', $finding->details['extensionVersion']);
+        self::assertStringContainsString(self::EXTENSION_VERSION, $finding->summary);
+        self::assertSame(self::EXTENSION_VERSION, $finding->details['extensionVersion']);
     }
 
     #[Test]
     public function aCoreInsideTheDeclaredRangePasses(): void
     {
         $finding = $this->typo3SupportedFinding(
-            $this->emConfDeclaring('13.4.0-14.99.99'),
-            running: '14.3.5',
+            $this->emConfDeclaring(self::SUPPORTED_RANGE),
+            running: self::RUNNING_VERSION,
         );
 
         self::assertSame(FindingSeverity::Pass, $finding->severity);
-        self::assertSame('14.3.5', $finding->details['typo3Version']);
-        self::assertSame('13.4.0-14.99.99', $finding->details['constraint']);
-        self::assertSame('1.4.0', $finding->details['extensionVersion']);
+        self::assertSame(self::RUNNING_VERSION, $finding->details['typo3Version']);
+        self::assertSame(self::SUPPORTED_RANGE, $finding->details['constraint']);
+        self::assertSame(self::EXTENSION_VERSION, $finding->details['extensionVersion']);
     }
 
     /**
@@ -137,7 +147,7 @@ final class VersionCheckTest extends TestCase
     #[DataProvider('coreOnABoundProvider')]
     public function aCoreOnEitherBoundIsSupported(string $running): void
     {
-        $finding = $this->typo3SupportedFinding($this->emConfDeclaring('13.4.0-14.99.99'), $running);
+        $finding = $this->typo3SupportedFinding($this->emConfDeclaring(self::SUPPORTED_RANGE), $running);
 
         self::assertSame(FindingSeverity::Pass, $finding->severity);
     }
@@ -160,12 +170,12 @@ final class VersionCheckTest extends TestCase
     public function aCoreOutsideTheDeclaredRangeWarns(): void
     {
         $finding = $this->assertWarningWithRemediation(
-            $this->typo3SupportedFinding($this->emConfDeclaring('13.4.0-14.99.99'), running: '12.4.8'),
+            $this->typo3SupportedFinding($this->emConfDeclaring(self::SUPPORTED_RANGE), running: self::UNSUPPORTED_VERSION),
         );
 
-        self::assertStringContainsString('12.4.8', $finding->summary);
-        self::assertStringContainsString('13.4.0-14.99.99', $finding->summary);
-        self::assertSame('12.4.8', $finding->details['typo3Version']);
+        self::assertStringContainsString(self::UNSUPPORTED_VERSION, $finding->summary);
+        self::assertStringContainsString(self::SUPPORTED_RANGE, $finding->summary);
+        self::assertSame(self::UNSUPPORTED_VERSION, $finding->details['typo3Version']);
     }
 
     /**
@@ -177,12 +187,12 @@ final class VersionCheckTest extends TestCase
     public function anUnparseableConstraintWarnsAndQuotesWhatItRead(): void
     {
         $finding = $this->assertWarningWithRemediation(
-            $this->typo3SupportedFinding($this->emConfDeclaring('^13.4'), running: '14.3.5'),
+            $this->typo3SupportedFinding($this->emConfDeclaring(self::CARET_CONSTRAINT), running: self::RUNNING_VERSION),
         );
 
-        self::assertStringContainsString('^13.4', $finding->summary);
-        self::assertSame('^13.4', $finding->details['constraint']);
-        self::assertSame('14.3.5', $finding->details['typo3Version']);
+        self::assertStringContainsString(self::CARET_CONSTRAINT, $finding->summary);
+        self::assertSame(self::CARET_CONSTRAINT, $finding->details['constraint']);
+        self::assertSame(self::RUNNING_VERSION, $finding->details['typo3Version']);
     }
 
     /**
@@ -198,11 +208,11 @@ final class VersionCheckTest extends TestCase
     public function anEmConfWithoutAUsableConstraintWarns(array $emConf): void
     {
         $finding = $this->assertWarningWithRemediation(
-            $this->typo3SupportedFinding($emConf, running: '14.3.5'),
+            $this->typo3SupportedFinding($emConf, running: self::RUNNING_VERSION),
         );
 
         self::assertStringContainsString('no TYPO3 version constraint', $finding->summary);
-        self::assertSame('14.3.5', $finding->details['typo3Version']);
+        self::assertSame(self::RUNNING_VERSION, $finding->details['typo3Version']);
         self::assertArrayNotHasKey('constraint', $finding->details);
     }
 
@@ -225,7 +235,7 @@ final class VersionCheckTest extends TestCase
     private function emConfDeclaring(string $constraint): array
     {
         return [
-            'version'     => '1.4.0',
+            'version'     => self::EXTENSION_VERSION,
             'constraints' => ['depends' => ['typo3' => $constraint]],
         ];
     }
@@ -258,7 +268,7 @@ final class VersionCheckTest extends TestCase
         $typo3Version->method('getVersion')->willReturn($running);
 
         $finding = (new ReflectionMethod(VersionCheck::class, 'checkTypo3Supported'))
-            ->invoke(new VersionCheck($typo3Version), $emConf, '1.4.0');
+            ->invoke(new VersionCheck($typo3Version), $emConf, self::EXTENSION_VERSION);
 
         self::assertInstanceOf(Finding::class, $finding);
 

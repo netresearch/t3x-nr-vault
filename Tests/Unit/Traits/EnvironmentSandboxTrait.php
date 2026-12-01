@@ -36,6 +36,8 @@ use TYPO3\CMS\Core\Core\Environment;
  */
 trait EnvironmentSandboxTrait
 {
+    private const SANDBOX_CONFIG_SUBDIRECTORY = '/config';
+
     private string $environmentSandbox = '';
 
     /**
@@ -51,13 +53,13 @@ trait EnvironmentSandboxTrait
 
         mkdir($this->environmentSandbox . '/public/fileadmin', 0o700, true);
         mkdir($this->environmentSandbox . '/var', 0o700, true);
-        mkdir($this->environmentSandbox . '/config', 0o700, true);
+        mkdir($this->environmentSandbox . self::SANDBOX_CONFIG_SUBDIRECTORY, 0o700, true);
 
         $this->initializeEnvironment(
             $this->environmentSandbox,
             $this->environmentSandbox . '/public',
             $this->environmentSandbox . '/var',
-            $this->environmentSandbox . '/config',
+            $this->environmentSandbox . self::SANDBOX_CONFIG_SUBDIRECTORY,
             $applicationContext,
         );
     }
@@ -74,7 +76,7 @@ trait EnvironmentSandboxTrait
             $this->environmentSandbox,
             $this->environmentSandbox . '/public',
             $this->environmentSandbox . '/var',
-            $this->environmentSandbox . '/config',
+            $this->environmentSandbox . self::SANDBOX_CONFIG_SUBDIRECTORY,
             $applicationContext,
         );
     }

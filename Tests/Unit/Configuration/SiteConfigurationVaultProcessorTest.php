@@ -30,6 +30,8 @@ final class SiteConfigurationVaultProcessorTest extends TestCase
 {
     private const VAULT_PLACEHOLDER = '%vault(my_key)%';
 
+    private const API_KEY_PLACEHOLDER = '%vault(api_key)%';
+
     private VaultServiceInterface&MockObject $vaultService;
 
     private LoggerInterface&MockObject $logger;
@@ -232,7 +234,7 @@ final class SiteConfigurationVaultProcessorTest extends TestCase
         $site->method('getIdentifier')->willReturn('main');
 
         $config = [
-            'apiKey' => '%vault(api_key)%',
+            'apiKey' => self::API_KEY_PLACEHOLDER,
         ];
 
         $this->vaultService
@@ -259,7 +261,7 @@ final class SiteConfigurationVaultProcessorTest extends TestCase
         $site->method('getIdentifier')->willReturn('main');
 
         $config = [
-            'apiKey' => '%vault(api_key)%',
+            'apiKey' => self::API_KEY_PLACEHOLDER,
         ];
 
         $this->vaultService
@@ -366,8 +368,8 @@ final class SiteConfigurationVaultProcessorTest extends TestCase
                 ],
             );
         self::assertSame(
-            '%vault(api_key)%',
-            $this->processor->processValue('%vault(api_key)%', $site),
+            self::API_KEY_PLACEHOLDER,
+            $this->processor->processValue(self::API_KEY_PLACEHOLDER, $site),
         );
     }
 }

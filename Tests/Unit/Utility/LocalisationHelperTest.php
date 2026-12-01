@@ -29,6 +29,8 @@ final class LocalisationHelperTest extends TestCase
 {
     private const KEY = 'LLL:EXT:nr_vault/Resources/Private/Language/locallang.xlf:some_label';
 
+    private const EXISTING_LABEL = 'Already a label';
+
     #[Test]
     public function returnsTheTranslationWhenTheKeyResolves(): void
     {
@@ -97,10 +99,10 @@ final class LocalisationHelperTest extends TestCase
     public function passesPlainNonLllInputThrough(): void
     {
         self::assertSame(
-            'Already a label',
+            self::EXISTING_LABEL,
             LocalisationHelper::translateOrFallback(
-                $this->languageService('Already a label', 'Already a label'),
-                'Already a label',
+                $this->languageService(self::EXISTING_LABEL, self::EXISTING_LABEL),
+                self::EXISTING_LABEL,
                 'fallback',
             ),
         );

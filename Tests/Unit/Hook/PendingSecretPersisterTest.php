@@ -47,6 +47,8 @@ final class PendingSecretPersisterTest extends TestCase
 
     private const REDACTED_MESSAGE = 'Vault operation failed: [REDACTED]';
 
+    private const ADAPTER_UNREACHABLE_MESSAGE = 'Adapter unreachable';
+
     private PendingSecretPersister $subject;
 
     private VaultServiceInterface&MockObject $vaultService;
@@ -173,7 +175,7 @@ final class PendingSecretPersisterTest extends TestCase
     #[Test]
     public function persistenceFailureIsReturnedToTheCaller(): void
     {
-        $thrown = new VaultException('Adapter unreachable');
+        $thrown = new VaultException(self::ADAPTER_UNREACHABLE_MESSAGE);
         $this->vaultService->method('store')->willThrowException($thrown);
 
         $error = $this->subject->persist(
@@ -243,7 +245,7 @@ final class PendingSecretPersisterTest extends TestCase
     public function flashMessageCarriesNoPlaintextOfTheFailedSecret(): void
     {
         $plaintext = $this->fakeSecret();
-        $this->vaultService->method('store')->willThrowException(new VaultException('Adapter unreachable'));
+        $this->vaultService->method('store')->willThrowException(new VaultException(self::ADAPTER_UNREACHABLE_MESSAGE));
 
         $this->subject->persist(
             PendingSecret::createNew($plaintext, self::IDENTIFIER),
@@ -266,7 +268,7 @@ final class PendingSecretPersisterTest extends TestCase
     #[Test]
     public function rollbackRunsBeforeTheFlashMessageIsEmitted(): void
     {
-        $this->vaultService->method('store')->willThrowException(new VaultException('Adapter unreachable'));
+        $this->vaultService->method('store')->willThrowException(new VaultException(self::ADAPTER_UNREACHABLE_MESSAGE));
 
         $sequence = [];
         $queue    = $this->createMock(FlashMessageQueue::class);
@@ -316,7 +318,7 @@ final class PendingSecretPersisterTest extends TestCase
     #[Test]
     public function failureWithoutARollbackCallbackStillReportsTheError(): void
     {
-        $thrown = new VaultException('Adapter unreachable');
+        $thrown = new VaultException(self::ADAPTER_UNREACHABLE_MESSAGE);
         $this->vaultService->method('store')->willThrowException($thrown);
 
         $error = $this->subject->persist(
@@ -338,7 +340,7 @@ final class PendingSecretPersisterTest extends TestCase
     #[Test]
     public function unavailableFlashMessageServiceDoesNotMaskTheVaultFailure(): void
     {
-        $thrown = new VaultException('Adapter unreachable');
+        $thrown = new VaultException(self::ADAPTER_UNREACHABLE_MESSAGE);
         $this->vaultService->method('store')->willThrowException($thrown);
 
         $flashMessageService = $this->createMock(FlashMessageService::class);

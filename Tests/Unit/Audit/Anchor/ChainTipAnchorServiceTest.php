@@ -51,6 +51,10 @@ use UnexpectedValueException;
 #[CoversClass(ChainTipAnchorService::class)]
 final class ChainTipAnchorServiceTest extends TestCase
 {
+    private const EPOCH_DOWNGRADE_ERROR = 'HMAC key epoch downgrade detected: 3 -> 0 (possible algorithm-downgrade forgery)';
+
+    private const ENTRY_HASH_MISMATCH_ERROR = 'Entry hash mismatch - possible tampering';
+
     /**
      * Every `setMaxResults()` argument the service passed, in call order.
      *
@@ -188,7 +192,7 @@ final class ChainTipAnchorServiceTest extends TestCase
     {
         $report = $this->createSubject(
             chainResult: HashChainVerificationResult::invalid([
-                4 => 'HMAC key epoch downgrade detected: 3 -> 0 (possible algorithm-downgrade forgery)',
+                4 => self::EPOCH_DOWNGRADE_ERROR,
             ]),
         )->verify();
 
@@ -206,7 +210,7 @@ final class ChainTipAnchorServiceTest extends TestCase
     {
         $errors = [];
         foreach ([11, 12, 13, 14] as $uid) {
-            $errors[$uid] = 'HMAC key epoch downgrade detected: 3 -> 0 (possible algorithm-downgrade forgery)';
+            $errors[$uid] = self::EPOCH_DOWNGRADE_ERROR;
         }
 
         $report = $this->createSubject(chainResult: HashChainVerificationResult::invalid($errors))->verify();
@@ -257,7 +261,7 @@ final class ChainTipAnchorServiceTest extends TestCase
             chainResult: HashChainVerificationResult::invalid(
                 [
                     3 => 'Audit log uid gap detected: missing uids 2..2',
-                    5 => 'Entry hash mismatch - possible tampering',
+                    5 => self::ENTRY_HASH_MISMATCH_ERROR,
                 ],
                 [],
                 [2],
@@ -313,8 +317,8 @@ final class ChainTipAnchorServiceTest extends TestCase
     {
         $report = $this->createSubject(
             chainResult: HashChainVerificationResult::invalid([
-                6 => 'Entry hash mismatch - possible tampering',
-                7 => 'Entry hash mismatch - possible tampering',
+                6 => self::ENTRY_HASH_MISMATCH_ERROR,
+                7 => self::ENTRY_HASH_MISMATCH_ERROR,
             ]),
         )->verify();
 
@@ -338,8 +342,8 @@ final class ChainTipAnchorServiceTest extends TestCase
     {
         $report = $this->createSubject(
             chainResult: HashChainVerificationResult::invalid([
-                2 => 'HMAC key epoch downgrade detected: 3 -> 0 (possible algorithm-downgrade forgery)',
-                5 => 'Entry hash mismatch - possible tampering',
+                2 => self::EPOCH_DOWNGRADE_ERROR,
+                5 => self::ENTRY_HASH_MISMATCH_ERROR,
             ]),
         )->verify();
 
@@ -461,7 +465,7 @@ final class ChainTipAnchorServiceTest extends TestCase
         $report = $this->createSubject(
             configuration: $configuration,
             logger: $logger,
-            chainResult: HashChainVerificationResult::invalid([1 => 'Entry hash mismatch - possible tampering']),
+            chainResult: HashChainVerificationResult::invalid([1 => self::ENTRY_HASH_MISMATCH_ERROR]),
         )->verify();
 
         // The chain findings survive the configuration fault.
@@ -494,7 +498,7 @@ final class ChainTipAnchorServiceTest extends TestCase
         $this->createSubject(
             sinkRegistry: $registry,
             eventDispatcher: $dispatcher,
-            chainResult: HashChainVerificationResult::invalid([1 => 'Entry hash mismatch - possible tampering']),
+            chainResult: HashChainVerificationResult::invalid([1 => self::ENTRY_HASH_MISMATCH_ERROR]),
             profile: SecurityProfile::Hardened,
         )->verify();
 
@@ -545,7 +549,7 @@ final class ChainTipAnchorServiceTest extends TestCase
             sinkRegistry: $registry,
             eventDispatcher: $dispatcher,
             logger: $logger,
-            chainResult: HashChainVerificationResult::invalid([1 => 'Entry hash mismatch - possible tampering']),
+            chainResult: HashChainVerificationResult::invalid([1 => self::ENTRY_HASH_MISMATCH_ERROR]),
             profile: SecurityProfile::Hardened,
         )->verify();
 

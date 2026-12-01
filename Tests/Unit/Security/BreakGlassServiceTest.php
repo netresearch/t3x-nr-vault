@@ -48,6 +48,8 @@ final class BreakGlassServiceTest extends TestCase
 {
     private const ACTIVATION_REASON = 'INC-4711 rotate leaked key';
 
+    private const DEACTIVATION_REASON = 'INC-4711 closed';
+
     private Registry&MockObject $registry;
 
     private AccessControlServiceInterface&MockObject $accessControlService;
@@ -388,10 +390,10 @@ final class BreakGlassServiceTest extends TestCase
                 AuditAction::BreakGlassDeactivated->value,
                 true,
                 null,
-                'INC-4711 closed',
+                self::DEACTIVATION_REASON,
             );
 
-        $this->subject->deactivate('INC-4711 closed');
+        $this->subject->deactivate(self::DEACTIVATION_REASON);
     }
 
     /**
@@ -458,7 +460,7 @@ final class BreakGlassServiceTest extends TestCase
                 },
             );
 
-        $this->subject->deactivate('INC-4711 closed');
+        $this->subject->deactivate(self::DEACTIVATION_REASON);
 
         self::assertInstanceOf(GenericContext::class, $context);
         $data = $context->toArray();
@@ -486,10 +488,10 @@ final class BreakGlassServiceTest extends TestCase
                 return $event;
             });
 
-        $this->subject->deactivate('INC-4711 closed');
+        $this->subject->deactivate(self::DEACTIVATION_REASON);
 
         self::assertInstanceOf(BreakGlassDeactivatedEvent::class, $dispatched);
-        self::assertSame('INC-4711 closed', $dispatched->getReason());
+        self::assertSame(self::DEACTIVATION_REASON, $dispatched->getReason());
     }
 
     #[Test]
