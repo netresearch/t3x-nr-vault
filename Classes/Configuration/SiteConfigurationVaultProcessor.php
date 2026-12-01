@@ -168,31 +168,7 @@ final readonly class SiteConfigurationVaultProcessor implements SiteConfiguratio
             }
 
             if ($metadata instanceof SecretDetails) {
-                if (!$metadata->enabled) {
-                    $this->warnUnresolved($site, 'disabled');
-
-                    return $value;
-                }
-
-                try {
-                    $secret = $this->vaultService->retrieve($siteIdentifier);
-                } catch (Throwable $error) {
-                    $this->warnUnresolved($site, $error::class);
-
-                    return $value;
-                }
-
-                if ($secret === null) {
-                    // A value removed after metadata lookup is not a fallback grant.
-                    $this->warnUnresolved(
-                        $site,
-                        'unavailable after presence lookup',
-                    );
-
-                    return $value;
-                }
-
-                return $secret;
+                return $this->resolvePresentSiteSecret($site, $siteIdentifier, $metadata, $value);
             }
         }
 
@@ -203,6 +179,44 @@ final readonly class SiteConfigurationVaultProcessor implements SiteConfiguratio
 
             return $value;
         }
+    }
+
+    /**
+     * Resolve a site-scoped secret whose metadata exists. A disabled secret,
+     * a failed read, or a value removed after the metadata lookup leaves the
+     * reference unresolved; none of them falls back to the global secret.
+     */
+    private function resolvePresentSiteSecret(
+        Site $site,
+        string $siteIdentifier,
+        SecretDetails $metadata,
+        string $value,
+    ): mixed {
+        if (!$metadata->enabled) {
+            $this->warnUnresolved($site, 'disabled');
+
+            return $value;
+        }
+
+        try {
+            $secret = $this->vaultService->retrieve($siteIdentifier);
+        } catch (Throwable $error) {
+            $this->warnUnresolved($site, $error::class);
+
+            return $value;
+        }
+
+        if ($secret === null) {
+            // A value removed after metadata lookup is not a fallback grant.
+            $this->warnUnresolved(
+                $site,
+                'unavailable after presence lookup',
+            );
+
+            return $value;
+        }
+
+        return $secret;
     }
 
     /**
