@@ -18,7 +18,6 @@ use GuzzleHttp\Promise\PromiseInterface;
 use GuzzleHttp\Promise\Utils as PromiseUtils;
 use GuzzleHttp\Psr7\Request;
 use GuzzleHttp\Psr7\Response;
-use Netresearch\NrVault\Audit\AuditContextInterface;
 use Netresearch\NrVault\Audit\AuditLogServiceInterface;
 use Netresearch\NrVault\Exception\OAuthException;
 use Netresearch\NrVault\Exception\RequestCancelledException;
@@ -520,10 +519,6 @@ final class OAuthTokenManagerCancellableTest extends TestCase
                     string $action,
                     bool $success,
                     ?string $error = null,
-                    ?string $reason = null,
-                    ?string $hashBefore = null,
-                    ?string $hashAfter = null,
-                    ?AuditContextInterface $context = null,
                 ) use (&$rows): void {
                     $rows[] = [$identifier, $action, $success, $error];
                 },

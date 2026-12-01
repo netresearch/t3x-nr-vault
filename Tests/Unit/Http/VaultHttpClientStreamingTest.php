@@ -1872,6 +1872,8 @@ final class VaultHttpClientStreamingTest extends TestCase
             case 'cap':
                 $otherwise = static fn (StreamStubTransfer $t) => $t->deliverBytes(str_repeat('x', 4 * 1024 * 1024));
                 break;
+            default:
+                self::fail(sprintf('Unknown failure path "%s".', $path));
         }
 
         $ticker = new StreamStepTicker($transfer, $script, $sleep, $otherwise);

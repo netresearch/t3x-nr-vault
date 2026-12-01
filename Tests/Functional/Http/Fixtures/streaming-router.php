@@ -67,6 +67,8 @@ ob_implicit_flush(true);
 
 // One echo per line: PHP sends each echo argument as its own write, and a
 // line split across writes can be split across the client's reads.
+$plainTextHeader = 'Content-Type: text/plain';
+
 $line = static function (string $text): void {
     echo $text . ' sent_us=' . (int) (microtime(true) * 1_000_000) . "\n";
     flush();
@@ -76,7 +78,7 @@ switch ($path) {
     case '/chunks':
         $count             = max(1, (int) ($query['count'] ?? 3));
         $delayMicroseconds = max(0, (int) ($query['delay_ms'] ?? 0)) * 1000;
-        header('Content-Type: text/plain');
+        header($plainTextHeader);
         for ($i = 1; $i <= $count; ++$i) {
             if ($i > 1) {
                 usleep($delayMicroseconds);
@@ -87,7 +89,7 @@ switch ($path) {
 
         return true;
     case '/stall':
-        header('Content-Type: text/plain');
+        header($plainTextHeader);
         $line('before stall');
         sleep(30);
         $line('after stall');
@@ -97,12 +99,12 @@ switch ($path) {
         // The built-in server sends the head with the first output, so
         // nothing at all leaves before this sleep ends.
         sleep(10);
-        header('Content-Type: text/plain');
+        header($plainTextHeader);
         $line('after silence');
 
         return true;
     case '/truncated':
-        header('Content-Type: text/plain');
+        header($plainTextHeader);
         header('Content-Length: 1000');
         echo 'sixteen bytes!!!';
         flush();
@@ -117,18 +119,18 @@ switch ($path) {
 
         return true;
     case '/redirect-target':
-        header('Content-Type: text/plain');
+        header($plainTextHeader);
         echo 'redirect target reached';
 
         return true;
     case '/unavailable':
         header('Retry-After: 0', true, 503);
-        header('Content-Type: text/plain');
+        header($plainTextHeader);
         echo 'unavailable';
 
         return true;
     case '/echo-auth':
-        header('Content-Type: text/plain');
+        header($plainTextHeader);
         $authorization = $_SERVER['HTTP_AUTHORIZATION'] ?? '';
         if (($query['body'] ?? '') === '1') {
             echo json_encode(
@@ -180,13 +182,13 @@ switch ($path) {
 
         return true;
     case '/ready':
-        header('Content-Type: text/plain');
+        header($plainTextHeader);
         echo 'ready';
 
         return true;
+    default:
+        http_response_code(404);
+        echo 'no such route';
+
+        return true;
 }
-
-http_response_code(404);
-echo 'no such route';
-
-return true;

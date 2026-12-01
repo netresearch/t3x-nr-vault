@@ -2000,10 +2000,6 @@ final class VaultHttpClientTest extends TestCase
                     string $action,
                     bool $success,
                     ?string $error = null,
-                    ?string $reason = null,
-                    ?string $hashBefore = null,
-                    ?string $hashAfter = null,
-                    ?AuditContextInterface $context = null,
                 ) use (&$rows): void {
                     $rows[] = [$action, $success, $error];
                 },
