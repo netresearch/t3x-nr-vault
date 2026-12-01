@@ -60,6 +60,12 @@ final class WorkspaceVersionVaultSecretTest extends AbstractVaultFunctionalTestC
 
     private const REFUSAL_SHOWN = 'The editor sees that the change was refused';
 
+    private const WORKSPACE_TITLE = 'Workspace record';
+
+    private const WORKSPACE_CHANGED_TITLE = 'Changed in the workspace';
+
+    private const VERSION_KEEPS_IDENTIFIER = 'The version keeps the live identifier';
+
     /** @var list<string> */
     protected array $testExtensionsToLoad = [
         'netresearch/nr-vault',
@@ -135,7 +141,7 @@ final class WorkspaceVersionVaultSecretTest extends AbstractVaultFunctionalTestC
         $liveUid       = $this->createLiveRecord($actionService, []);
 
         $GLOBALS['BE_USER']->setWorkspace(self::WORKSPACE);
-        $actionService->modifyRecord(self::TABLE, $liveUid, ['title' => 'Workspace record']);
+        $actionService->modifyRecord(self::TABLE, $liveUid, ['title' => self::WORKSPACE_TITLE]);
         $versionUid = $this->versionUidOf($liveUid);
         $actionService->modifyRecord(self::TABLE, $liveUid, ['api_key' => $plaintext]);
 
@@ -199,12 +205,12 @@ final class WorkspaceVersionVaultSecretTest extends AbstractVaultFunctionalTestC
         [$liveUid, $versionUid, $liveId] = $this->createSharingVersion($actionService, $liveValue);
 
         $actionService->modifyRecord(self::TABLE, $versionUid, [
-            'title'   => 'Changed in the workspace',
+            'title'   => self::WORKSPACE_CHANGED_TITLE,
             'api_key' => $this->changedValue('version-' . bin2hex(random_bytes(8)), $liveId, $liveValue),
         ]);
 
-        self::assertSame($liveId, $this->fieldOf($versionUid), 'The version keeps the live identifier');
-        self::assertSame('Changed in the workspace', $this->titleOf($versionUid), 'The other fields still save');
+        self::assertSame($liveId, $this->fieldOf($versionUid), self::VERSION_KEEPS_IDENTIFIER);
+        self::assertSame(self::WORKSPACE_CHANGED_TITLE, $this->titleOf($versionUid), 'The other fields still save');
         self::assertSame($liveValue, $this->get(VaultServiceInterface::class)->retrieve($liveId), self::LIVE_KEEPS_SECRET);
         self::assertSame($liveId, $this->fieldOf($liveUid), self::LIVE_KEEPS_IDENTIFIER);
         self::assertSame(1, $this->refusals(), self::REFUSAL_SHOWN);
@@ -224,12 +230,12 @@ final class WorkspaceVersionVaultSecretTest extends AbstractVaultFunctionalTestC
 
         $GLOBALS['BE_USER']->setWorkspace(self::WORKSPACE);
         $actionService->modifyRecord(self::TABLE, $liveUid, [
-            'title'   => 'Changed in the workspace',
+            'title'   => self::WORKSPACE_CHANGED_TITLE,
             'api_key' => $this->changedValue('version-' . bin2hex(random_bytes(8)), $liveId, $liveValue),
         ]);
         $versionUid = $this->versionUidOf($liveUid);
 
-        self::assertSame($liveId, $this->fieldOf($versionUid), 'The version keeps the live identifier');
+        self::assertSame($liveId, $this->fieldOf($versionUid), self::VERSION_KEEPS_IDENTIFIER);
         self::assertSame($liveValue, $this->get(VaultServiceInterface::class)->retrieve($liveId), self::LIVE_KEEPS_SECRET);
         self::assertSame(1, $this->refusals(), self::REFUSAL_SHOWN);
     }
@@ -243,7 +249,7 @@ final class WorkspaceVersionVaultSecretTest extends AbstractVaultFunctionalTestC
 
         $actionService->modifyRecord(self::TABLE, $versionUid, ['api_key' => ['value' => '', '_vault_identifier' => $liveId, '_vault_checksum' => '']]);
 
-        self::assertSame($liveId, $this->fieldOf($versionUid), 'The version keeps the live identifier');
+        self::assertSame($liveId, $this->fieldOf($versionUid), self::VERSION_KEEPS_IDENTIFIER);
         self::assertSame($liveValue, $this->get(VaultServiceInterface::class)->retrieve($liveId), self::LIVE_KEEPS_SECRET);
         self::assertSame(1, $this->refusals(), self::REFUSAL_SHOWN);
     }
@@ -261,7 +267,7 @@ final class WorkspaceVersionVaultSecretTest extends AbstractVaultFunctionalTestC
 
         $actionService->modifyRecord(self::TABLE, $versionUid, ['api_key' => ['value' => 'retyped-' . bin2hex(random_bytes(8)), '_vault_identifier' => $liveId, '_vault_checksum' => '']]);
 
-        self::assertSame($liveId, $this->fieldOf($versionUid), 'The version keeps the live identifier');
+        self::assertSame($liveId, $this->fieldOf($versionUid), self::VERSION_KEEPS_IDENTIFIER);
         self::assertSame(1, $this->refusals(), self::REFUSAL_SHOWN);
     }
 
@@ -306,7 +312,7 @@ final class WorkspaceVersionVaultSecretTest extends AbstractVaultFunctionalTestC
         $liveUid       = $this->createLiveRecord($actionService, []);
 
         $GLOBALS['BE_USER']->setWorkspace(self::WORKSPACE);
-        $actionService->modifyRecord(self::TABLE, $liveUid, ['title' => 'Workspace record']);
+        $actionService->modifyRecord(self::TABLE, $liveUid, ['title' => self::WORKSPACE_TITLE]);
         $GLOBALS['BE_USER']->setWorkspace(0);
         $actionService->modifyRecord(self::TABLE, $liveUid, ['api_key' => $liveValue]);
         $liveId = $this->fieldOf($liveUid);
@@ -528,7 +534,7 @@ final class WorkspaceVersionVaultSecretTest extends AbstractVaultFunctionalTestC
         $liveId  = $this->fieldOf($liveUid);
 
         $GLOBALS['BE_USER']->setWorkspace(self::WORKSPACE);
-        $actionService->modifyRecord(self::TABLE, $liveUid, ['title' => 'Workspace record']);
+        $actionService->modifyRecord(self::TABLE, $liveUid, ['title' => self::WORKSPACE_TITLE]);
         $versionUid = $this->versionUidOf($liveUid);
         self::assertSame($liveId, $this->fieldOf($versionUid), 'The version shares the live identifier');
 

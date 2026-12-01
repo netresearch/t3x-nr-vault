@@ -29,6 +29,8 @@ use TYPO3\CMS\Core\Utility\GeneralUtility;
 #[CoversClass(BreakGlassService::class)]
 final class BreakGlassTechnicalContextTest extends AbstractVaultFunctionalTestCase
 {
+    private const TECHNICAL_ACTORS_FIXTURE = '/Fixtures/technical_actors.csv';
+
     protected ?string $backendUserFixture = __DIR__ . '/../Fixtures/Users/be_users.csv';
 
     protected ?int $backendUserUid = 1;
@@ -50,7 +52,7 @@ final class BreakGlassTechnicalContextTest extends AbstractVaultFunctionalTestCa
         bool $alreadyActive,
         string $operation,
     ): void {
-        $this->importCSVDataSet(__DIR__ . '/Fixtures/technical_actors.csv');
+        $this->importCSVDataSet(__DIR__ . self::TECHNICAL_ACTORS_FIXTURE);
         $this
             ->getConnectionPool()
             ->getConnectionForTable('be_users')
@@ -175,7 +177,7 @@ final class BreakGlassTechnicalContextTest extends AbstractVaultFunctionalTestCa
     #[Test]
     public function technicalScopeWithoutAnAmbientAdministratorRemainsRefused(): void
     {
-        $this->importCSVDataSet(__DIR__ . '/Fixtures/technical_actors.csv');
+        $this->importCSVDataSet(__DIR__ . self::TECHNICAL_ACTORS_FIXTURE);
         unset($GLOBALS['BE_USER']);
         $context = $this->get(TechnicalActorContextInterface::class);
         $service = $this->createRecordingSubject();
@@ -198,7 +200,7 @@ final class BreakGlassTechnicalContextTest extends AbstractVaultFunctionalTestCa
     #[Test]
     public function realCliCanOperateAfterItsTechnicalScopeIsRefused(): void
     {
-        $this->importCSVDataSet(__DIR__ . '/Fixtures/technical_actors.csv');
+        $this->importCSVDataSet(__DIR__ . self::TECHNICAL_ACTORS_FIXTURE);
         $cliUser            = GeneralUtility::makeInstance(CommandLineUserAuthentication::class);
         $GLOBALS['BE_USER'] = $cliUser;
         $context            = $this->get(TechnicalActorContextInterface::class);

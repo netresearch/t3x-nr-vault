@@ -112,6 +112,8 @@ final class StreamingSendTest extends FunctionalTestCase
 
     private const THREE_CHUNKS = ['chunk 1', 'chunk 2', 'chunk 3'];
 
+    private const SLOW_CHUNKS_PATH = '/chunks?count=50&delay_ms=100';
+
     protected array $testExtensionsToLoad = [
         'netresearch/nr-vault',
     ];
@@ -334,7 +336,7 @@ final class StreamingSendTest extends FunctionalTestCase
     {
         [$client, $multi] = $this->clientWithObservableTransport();
 
-        $body    = $client->sendStreaming(new Request('GET', $this->url('/chunks?count=50&delay_ms=100')))->getBody();
+        $body    = $client->sendStreaming(new Request('GET', $this->url(self::SLOW_CHUNKS_PATH)))->getBody();
         $pending = '';
         $this->readCompleteLines($body, 1, $pending);
         self::assertSame(1, $this->activeTransfers($multi), 'The transfer is on the multi handle while it is read.');
@@ -349,7 +351,7 @@ final class StreamingSendTest extends FunctionalTestCase
     {
         [$client, $multi] = $this->clientWithObservableTransport();
 
-        $response = $client->sendStreaming(new Request('GET', $this->url('/chunks?count=50&delay_ms=100')));
+        $response = $client->sendStreaming(new Request('GET', $this->url(self::SLOW_CHUNKS_PATH)));
         $pending  = '';
         $this->readCompleteLines($response->getBody(), 1, $pending);
         self::assertSame(1, $this->activeTransfers($multi));
@@ -365,7 +367,7 @@ final class StreamingSendTest extends FunctionalTestCase
         [$client, $multi] = $this->clientWithObservableTransport();
         $signal           = new SwitchableSignal();
 
-        $body    = $client->sendStreaming(new Request('GET', $this->url('/chunks?count=50&delay_ms=100')), $signal)->getBody();
+        $body    = $client->sendStreaming(new Request('GET', $this->url(self::SLOW_CHUNKS_PATH)), $signal)->getBody();
         $pending = '';
         $this->readCompleteLines($body, 1, $pending);
 
@@ -482,7 +484,7 @@ final class StreamingSendTest extends FunctionalTestCase
         [$client, $multi] = $this->clientWithObservableTransport();
         $signal           = new ArmableThrowingSignal();
 
-        $body    = $client->sendStreaming(new Request('GET', $this->url('/chunks?count=50&delay_ms=100')), $signal)->getBody();
+        $body    = $client->sendStreaming(new Request('GET', $this->url(self::SLOW_CHUNKS_PATH)), $signal)->getBody();
         $pending = '';
         $this->readCompleteLines($body, 1, $pending);
         self::assertSame(1, $this->activeTransfers($multi));

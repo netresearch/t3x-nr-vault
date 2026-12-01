@@ -49,6 +49,8 @@ final class BreakGlassServiceTest extends AbstractVaultFunctionalTestCase
 
     private const FOREIGN_OWNER_UID = 999;
 
+    private const DEACTIVATION_REASON = 'INC-4711 closed';
+
     protected ?string $backendUserFixture = __DIR__ . '/../Fixtures/Users/be_users.csv';
 
     /** Log in explicitly per test — the actor is what is under test. */
@@ -111,12 +113,12 @@ final class BreakGlassServiceTest extends AbstractVaultFunctionalTestCase
         $subject = $this->createSubject();
 
         $subject->activate('INC-4711');
-        $subject->deactivate('INC-4711 closed');
+        $subject->deactivate(self::DEACTIVATION_REASON);
 
         self::assertSame(1, $this->countAudit(AuditAction::BreakGlassDeactivated->value));
 
         $row = $this->latestAuditRow();
-        self::assertSame('INC-4711 closed', $row['reason']);
+        self::assertSame(self::DEACTIVATION_REASON, $row['reason']);
     }
 
     #[Test]
@@ -136,7 +138,7 @@ final class BreakGlassServiceTest extends AbstractVaultFunctionalTestCase
         $subject = $this->createSubject();
 
         $session = $subject->activate('INC-4711', 20);
-        $subject->deactivate('INC-4711 closed');
+        $subject->deactivate(self::DEACTIVATION_REASON);
 
         self::assertCount(2, $this->dispatchedEvents);
 
@@ -227,7 +229,7 @@ final class BreakGlassServiceTest extends AbstractVaultFunctionalTestCase
         $subject->activate('INC-4711', 20);
         self::assertTrue($accessControl->isGranted(VaultPermission::SecretReveal));
 
-        $subject->deactivate('INC-4711 closed');
+        $subject->deactivate(self::DEACTIVATION_REASON);
 
         self::assertFalse($accessControl->isGranted(VaultPermission::SecretReveal));
     }

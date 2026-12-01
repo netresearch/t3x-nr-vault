@@ -59,6 +59,8 @@ final class AuditChainAnchorTest extends AbstractVaultFunctionalTestCase
 
     private const ENTRY_KEY = 'auditChainTip';
 
+    private const PRECONDITION_CHAIN_ARMED = 'precondition: chain valid and armed';
+
     protected ?string $backendUserFixture = __DIR__ . '/../Service/Fixtures/be_users.csv';
 
     // =====================================================================
@@ -154,7 +156,7 @@ final class AuditChainAnchorTest extends AbstractVaultFunctionalTestCase
         // flag still off, then enable it.
         $this->writeEntries($this->get(AuditLogServiceInterface::class), 6);
         $subject = $this->serviceWithConfiguration($this->configurationStub(3, true));
-        self::assertTrue($subject->verifyHashChain()->isValid(), 'precondition: chain valid and armed');
+        self::assertTrue($subject->verifyHashChain()->isValid(), self::PRECONDITION_CHAIN_ARMED);
 
         $this->deleteAnchorRow();
         $this->deleteEntriesAbove(3);
@@ -188,7 +190,7 @@ final class AuditChainAnchorTest extends AbstractVaultFunctionalTestCase
     {
         $this->writeEntries($this->get(AuditLogServiceInterface::class), 6);
         $subject = $this->serviceWithConfiguration($this->configurationStub(3, true));
-        self::assertTrue($subject->verifyHashChain()->isValid(), 'precondition: chain valid and armed');
+        self::assertTrue($subject->verifyHashChain()->isValid(), self::PRECONDITION_CHAIN_ARMED);
 
         $this->deleteAnchorRow();
         $this->deleteAllEntries();
@@ -536,7 +538,7 @@ final class AuditChainAnchorTest extends AbstractVaultFunctionalTestCase
     {
         $auditLogService = $this->get(AuditLogServiceInterface::class);
         $this->writeEntries($auditLogService, 7);
-        self::assertTrue($auditLogService->verifyHashChain()->isValid(), 'precondition: chain valid and armed');
+        self::assertTrue($auditLogService->verifyHashChain()->isValid(), self::PRECONDITION_CHAIN_ARMED);
 
         $this->deleteEntriesAbove(3);
         self::assertSame(
@@ -586,7 +588,7 @@ final class AuditChainAnchorTest extends AbstractVaultFunctionalTestCase
     {
         $auditLogService = $this->get(AuditLogServiceInterface::class);
         $this->writeEntries($auditLogService, 7);
-        self::assertTrue($auditLogService->verifyHashChain()->isValid(), 'precondition: chain valid and armed');
+        self::assertTrue($auditLogService->verifyHashChain()->isValid(), self::PRECONDITION_CHAIN_ARMED);
 
         $this->deleteEntriesAbove(3);
         self::assertSame(

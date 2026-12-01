@@ -34,13 +34,15 @@ use function in_array;
 
 final class TechnicalActorExampleTest extends AbstractVaultFunctionalTestCase
 {
+    private const TECHNICAL_ACTORS_FIXTURE = '/../Security/Fixtures/technical_actors.csv';
+
     protected ?string $backendUserFixture = __DIR__ . '/../Controller/Fixtures/be_users.csv';
 
     #[Test]
     public function documentedYamlWiresTheUidAndRetrievesWithRealGroupPermissions(): void
     {
         $this->importCSVDataSet(
-            __DIR__ . '/../Security/Fixtures/technical_actors.csv',
+            __DIR__ . self::TECHNICAL_ACTORS_FIXTURE,
         );
         $vault = $this->get(VaultServiceInterface::class);
         $vault->store(
@@ -111,7 +113,7 @@ final class TechnicalActorExampleTest extends AbstractVaultFunctionalTestCase
     public function disabledConfiguredUserCannotEnterTheExampleCallback(): void
     {
         $this->importCSVDataSet(
-            __DIR__ . '/../Security/Fixtures/technical_actors.csv',
+            __DIR__ . self::TECHNICAL_ACTORS_FIXTURE,
         );
         $vault = $this->get(VaultServiceInterface::class);
         $vault->store(
@@ -142,7 +144,7 @@ final class TechnicalActorExampleTest extends AbstractVaultFunctionalTestCase
     public function ambientAdministratorCannotReplaceTheExamplesTechnicalAcl(): void
     {
         $this->importCSVDataSet(
-            __DIR__ . '/../Security/Fixtures/technical_actors.csv',
+            __DIR__ . self::TECHNICAL_ACTORS_FIXTURE,
         );
         $vault = $this->get(VaultServiceInterface::class);
         $vault->store(
@@ -181,7 +183,7 @@ final class TechnicalActorExampleTest extends AbstractVaultFunctionalTestCase
     public function missingSecretIsRefusedAndTheScopeIsRestored(): void
     {
         $this->importCSVDataSet(
-            __DIR__ . '/../Security/Fixtures/technical_actors.csv',
+            __DIR__ . self::TECHNICAL_ACTORS_FIXTURE,
         );
         $context = $this->get(TechnicalActorContextInterface::class);
         $ambient = $GLOBALS['BE_USER'];

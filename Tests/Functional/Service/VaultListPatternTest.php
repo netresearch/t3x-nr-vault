@@ -27,6 +27,8 @@ use TYPO3\CMS\Core\Database\ConnectionPool;
 #[CoversClass(VaultListCommand::class)]
 final class VaultListPatternTest extends AbstractVaultFunctionalTestCase
 {
+    private const UNDERSCORE_PREFIX_PATTERN = 'app_*';
+
     protected ?string $backendUserFixture = __DIR__ . '/../Controller/Fixtures/be_users.csv';
 
     /**
@@ -60,7 +62,7 @@ final class VaultListPatternTest extends AbstractVaultFunctionalTestCase
      */
     public static function patterns(): iterable
     {
-        yield 'trailing star with literal underscore' => ['app_*', ['app_key', 'app_key_extra', 'app_second_token']];
+        yield 'trailing star with literal underscore' => [self::UNDERSCORE_PREFIX_PATTERN, ['app_key', 'app_key_extra', 'app_second_token']];
         yield 'no star is exact' => ['app_key', ['app_key']];
         yield 'leading star' => ['*key', ['appXkey', 'app_key', 'billing_key']];
         yield 'middle star' => ['app*key', ['appXkey', 'app_key']];
@@ -102,7 +104,7 @@ final class VaultListPatternTest extends AbstractVaultFunctionalTestCase
         $tester  = new CommandTester(new VaultListCommand($service));
         self::assertSame(
             0,
-            $tester->execute(['--pattern' => 'app_*', '--format' => 'json']),
+            $tester->execute(['--pattern' => self::UNDERSCORE_PREFIX_PATTERN, '--format' => 'json']),
         );
         $decoded = json_decode($tester->getDisplay(), true, 512, JSON_THROW_ON_ERROR);
         self::assertIsArray($decoded);
@@ -138,7 +140,7 @@ final class VaultListPatternTest extends AbstractVaultFunctionalTestCase
         );
         self::assertSame(
             [],
-            $repository->findIdentifiers(new SecretFilters(prefix: 'app_*')),
+            $repository->findIdentifiers(new SecretFilters(prefix: self::UNDERSCORE_PREFIX_PATTERN)),
         );
     }
 
@@ -150,12 +152,12 @@ final class VaultListPatternTest extends AbstractVaultFunctionalTestCase
         $service->delete('app_key_extra', 'Synthetic deleted fixture');
         self::assertSame(
             ['app_second_token'],
-            array_column($service->list('app_*'), 'identifier'),
+            array_column($service->list(self::UNDERSCORE_PREFIX_PATTERN), 'identifier'),
         );
         self::assertSame(
             ['app_key', 'app_second_token'],
             array_column(
-                $service->list('app_*', includeDisabled: true),
+                $service->list(self::UNDERSCORE_PREFIX_PATTERN, includeDisabled: true),
                 'identifier',
             ),
         );
@@ -183,7 +185,7 @@ final class VaultListPatternTest extends AbstractVaultFunctionalTestCase
         $service->store('App_Key', 'synthetic-mixed-case');
 
         $repository = $this->get(SecretRepositoryInterface::class);
-        $expected   = $repository->findIdentifiers(new SecretFilters(pattern: 'app_*'));
+        $expected   = $repository->findIdentifiers(new SecretFilters(pattern: self::UNDERSCORE_PREFIX_PATTERN));
         self::assertSame(
             ['App_Key'],
             $expected,
@@ -191,7 +193,7 @@ final class VaultListPatternTest extends AbstractVaultFunctionalTestCase
         );
         self::assertSame(
             $expected,
-            array_column($service->list('app_*'), 'identifier'),
+            array_column($service->list(self::UNDERSCORE_PREFIX_PATTERN), 'identifier'),
         );
     }
 

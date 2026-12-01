@@ -66,6 +66,12 @@ final class TypoScriptVaultListenerFrontendScopeTest extends AbstractVaultFuncti
 
     private const APPLICATION_BACKEND = SystemEnvironmentBuilder::REQUESTTYPE_BE;
 
+    private const PLACEHOLDER_FORMAT = '%%vault(%s)%%';
+
+    private const VAULT_NOT_REACHED = 'The vault must not be reached at all';
+
+    private const SITE_BASE_URL = 'https://example.com/';
+
     /** @var list<string> */
     protected array $coreExtensionsToLoad = [
         'backend',
@@ -120,7 +126,7 @@ final class TypoScriptVaultListenerFrontendScopeTest extends AbstractVaultFuncti
     public function editorAuthoredPlaceholderDoesNotResolveInFrontendRequest(): void
     {
         $identifier      = $this->storeSecret('leaked_key_', self::FRONTEND_ACCESSIBLE);
-        $placeholder     = sprintf('%%vault(%s)%%', $identifier);
+        $placeholder     = sprintf(self::PLACEHOLDER_FORMAT, $identifier);
         $auditRowsBefore = $this->countAuditRows($identifier);
 
         $output = $this->inWebContext(fn (): string => $this->renderText(
@@ -130,7 +136,7 @@ final class TypoScriptVaultListenerFrontendScopeTest extends AbstractVaultFuncti
         ));
 
         self::assertSame($placeholder, $output, 'Editor content must not be a resolution site');
-        self::assertSame($auditRowsBefore, $this->countAuditRows($identifier), 'The vault must not be reached at all');
+        self::assertSame($auditRowsBefore, $this->countAuditRows($identifier), self::VAULT_NOT_REACHED);
     }
 
     /**
@@ -141,7 +147,7 @@ final class TypoScriptVaultListenerFrontendScopeTest extends AbstractVaultFuncti
     public function reflectedRequestParameterDoesNotResolveInFrontendRequest(): void
     {
         $identifier      = $this->storeSecret('reflected_key_', self::FRONTEND_ACCESSIBLE);
-        $placeholder     = sprintf('%%vault(%s)%%', $identifier);
+        $placeholder     = sprintf(self::PLACEHOLDER_FORMAT, $identifier);
         $auditRowsBefore = $this->countAuditRows($identifier);
 
         $request = $this->frontendRequest()->withQueryParams(['q' => $placeholder]);
@@ -149,7 +155,7 @@ final class TypoScriptVaultListenerFrontendScopeTest extends AbstractVaultFuncti
         $output = $this->inWebContext(fn (): string => $this->renderText(['data' => 'GP:q'], $request));
 
         self::assertSame($placeholder, $output, 'Reflected request data must not be a resolution site');
-        self::assertSame($auditRowsBefore, $this->countAuditRows($identifier), 'The vault must not be reached at all');
+        self::assertSame($auditRowsBefore, $this->countAuditRows($identifier), self::VAULT_NOT_REACHED);
     }
 
     /**
@@ -164,7 +170,7 @@ final class TypoScriptVaultListenerFrontendScopeTest extends AbstractVaultFuncti
     public function hundredRejectionsWriteNoAuditRowsAndEmitNoRecordOutsideDevelopment(): void
     {
         $identifier  = $this->storeSecret('withheld_key_');
-        $placeholder = sprintf('%%vault(%s)%%', $identifier);
+        $placeholder = sprintf(self::PLACEHOLDER_FORMAT, $identifier);
 
         $before  = $this->countAuditRows($identifier);
         $request = $this->frontendRequest();
@@ -197,7 +203,7 @@ final class TypoScriptVaultListenerFrontendScopeTest extends AbstractVaultFuncti
     public function hundredRejectionsEmitAtMostOneRecordInDevelopmentWithoutSilencingTheNextRequest(): void
     {
         $identifier  = $this->storeSecret('withheld_dev_key_');
-        $placeholder = sprintf('%%vault(%s)%%', $identifier);
+        $placeholder = sprintf(self::PLACEHOLDER_FORMAT, $identifier);
 
         $firstRequest = $this->frontendRequest();
 
@@ -234,7 +240,7 @@ final class TypoScriptVaultListenerFrontendScopeTest extends AbstractVaultFuncti
     public function allowIdentifierGrantDoesNotSurviveIntoTheNextRequest(): void
     {
         $identifier  = $this->storeSecret('scoped_runtime_key_', self::FRONTEND_ACCESSIBLE);
-        $placeholder = sprintf('%%vault(%s)%%', $identifier);
+        $placeholder = sprintf(self::PLACEHOLDER_FORMAT, $identifier);
 
         $grantingRequest = $this->eidShapedRequest();
         $this->get(FrontendPlaceholderPolicyInterface::class)->allowIdentifier($identifier, $grantingRequest);
@@ -273,7 +279,7 @@ final class TypoScriptVaultListenerFrontendScopeTest extends AbstractVaultFuncti
     public function grantAndLogSlotDoNotReachTheNextRequestWhileTheGlobalRequestIsStale(): void
     {
         $identifier  = $this->storeSecret('stale_global_key_', self::FRONTEND_ACCESSIBLE);
-        $placeholder = sprintf('%%vault(%s)%%', $identifier);
+        $placeholder = sprintf(self::PLACEHOLDER_FORMAT, $identifier);
 
         // R1 ended; its request object survives in the global.
         $GLOBALS['TYPO3_REQUEST'] = $this->frontendRequest();
@@ -323,11 +329,11 @@ final class TypoScriptVaultListenerFrontendScopeTest extends AbstractVaultFuncti
     public function frontendRequestWithoutTypoScriptOrSiteResolvesNothing(): void
     {
         $identifier      = $this->storeSecret('eid_key_', self::FRONTEND_ACCESSIBLE);
-        $placeholder     = sprintf('%%vault(%s)%%', $identifier);
+        $placeholder     = sprintf(self::PLACEHOLDER_FORMAT, $identifier);
         $auditRowsBefore = $this->countAuditRows($identifier);
 
         unset($GLOBALS['TYPO3_REQUEST']);
-        $request = $this->webRequest('https://example.com/', self::APPLICATION_FRONTEND);
+        $request = $this->webRequest(self::SITE_BASE_URL, self::APPLICATION_FRONTEND);
 
         $output = $this->inWebContext(fn (): string => $this->renderText(['value' => $placeholder, 'stdWrap.' => ['noTrimWrap' => '||']], $request));
 
@@ -349,7 +355,7 @@ final class TypoScriptVaultListenerFrontendScopeTest extends AbstractVaultFuncti
     public function documentedCacheDisableSnippetStillResolves(): void
     {
         $identifier  = $this->storeSecret('documented_key_', self::FRONTEND_ACCESSIBLE);
-        $placeholder = sprintf('%%vault(%s)%%', $identifier);
+        $placeholder = sprintf(self::PLACEHOLDER_FORMAT, $identifier);
 
         $conf = [
             'value'    => $placeholder,
@@ -376,7 +382,7 @@ final class TypoScriptVaultListenerFrontendScopeTest extends AbstractVaultFuncti
     public function bareValueOnlySnippetNeverReachedStdWrapAndStaysLiteral(): void
     {
         $identifier  = $this->storeSecret('bare_value_key_', self::FRONTEND_ACCESSIBLE);
-        $placeholder = sprintf('%%vault(%s)%%', $identifier);
+        $placeholder = sprintf(self::PLACEHOLDER_FORMAT, $identifier);
 
         $request = $this->frontendRequest(['lib.' => ['x.' => ['value' => $placeholder]]]);
 
@@ -392,7 +398,7 @@ final class TypoScriptVaultListenerFrontendScopeTest extends AbstractVaultFuncti
     public function backendTypedRequestResolvesAsBefore(): void
     {
         $identifier  = $this->storeSecret('backend_key_', self::FRONTEND_ACCESSIBLE);
-        $placeholder = sprintf('%%vault(%s)%%', $identifier);
+        $placeholder = sprintf(self::PLACEHOLDER_FORMAT, $identifier);
 
         $request = $this->webRequest('https://example.com/typo3/', self::APPLICATION_BACKEND);
 
@@ -418,14 +424,14 @@ final class TypoScriptVaultListenerFrontendScopeTest extends AbstractVaultFuncti
     public function cliContextEnforcesTheAllowSet(): void
     {
         $identifier      = $this->storeSecret('cli_key_', self::FRONTEND_ACCESSIBLE);
-        $placeholder     = sprintf('%%vault(%s)%%', $identifier);
+        $placeholder     = sprintf(self::PLACEHOLDER_FORMAT, $identifier);
         $auditRowsBefore = $this->countAuditRows($identifier);
 
         // No inWebContext() wrapper: Environment::isCli() is true under PHPUnit.
         $output = $this->renderText(['field' => 'bodytext'], $this->frontendRequest(), ['bodytext' => $placeholder]);
 
         self::assertSame($placeholder, $output, 'Editor content is not a resolution site on the CLI either');
-        self::assertSame($auditRowsBefore, $this->countAuditRows($identifier), 'The vault must not be reached at all');
+        self::assertSame($auditRowsBefore, $this->countAuditRows($identifier), self::VAULT_NOT_REACHED);
     }
 
     /**
@@ -436,7 +442,7 @@ final class TypoScriptVaultListenerFrontendScopeTest extends AbstractVaultFuncti
     public function cliContextResolvesAPublishedIdentifier(): void
     {
         $identifier  = $this->storeSecret('cli_published_key_', self::FRONTEND_ACCESSIBLE);
-        $placeholder = sprintf('%%vault(%s)%%', $identifier);
+        $placeholder = sprintf(self::PLACEHOLDER_FORMAT, $identifier);
 
         $output = $this->renderText(
             ['field' => 'bodytext'],
@@ -461,7 +467,7 @@ final class TypoScriptVaultListenerFrontendScopeTest extends AbstractVaultFuncti
     public function legacyCliOptInRestoresResolutionOnTheCli(): void
     {
         $identifier  = $this->storeSecret('cli_optin_key_', self::FRONTEND_ACCESSIBLE);
-        $placeholder = sprintf('%%vault(%s)%%', $identifier);
+        $placeholder = sprintf(self::PLACEHOLDER_FORMAT, $identifier);
 
         $this->pinLegacyCli(true);
 
@@ -486,7 +492,7 @@ final class TypoScriptVaultListenerFrontendScopeTest extends AbstractVaultFuncti
     public function legacyCliOptInDoesNotReopenTheFrontendRequest(): void
     {
         $identifier  = $this->storeSecret('optin_frontend_key_', self::FRONTEND_ACCESSIBLE);
-        $placeholder = sprintf('%%vault(%s)%%', $identifier);
+        $placeholder = sprintf(self::PLACEHOLDER_FORMAT, $identifier);
 
         $this->pinLegacyCli(true);
 
@@ -514,7 +520,7 @@ final class TypoScriptVaultListenerFrontendScopeTest extends AbstractVaultFuncti
     public function identifierPublishedInTypoScriptSetupResolves(): void
     {
         $identifier  = $this->storeSecret('setup_key_', self::FRONTEND_ACCESSIBLE);
-        $placeholder = sprintf('%%vault(%s)%%', $identifier);
+        $placeholder = sprintf(self::PLACEHOLDER_FORMAT, $identifier);
 
         $request = $this->frontendRequest(['page.' => ['10.' => ['value' => $placeholder]]]);
 
@@ -534,10 +540,10 @@ final class TypoScriptVaultListenerFrontendScopeTest extends AbstractVaultFuncti
     public function identifierPublishedInSiteConfigurationResolves(): void
     {
         $identifier  = $this->storeSecret('site_key_', self::FRONTEND_ACCESSIBLE);
-        $placeholder = sprintf('%%vault(%s)%%', $identifier);
+        $placeholder = sprintf(self::PLACEHOLDER_FORMAT, $identifier);
 
         $site = new Site('acme', 1, [
-            'base'       => 'https://example.com/',
+            'base'       => self::SITE_BASE_URL,
             'rootPageId' => 1,
             'settings'   => ['payment' => ['stripeSecretKey' => $placeholder]],
         ]);
@@ -559,7 +565,7 @@ final class TypoScriptVaultListenerFrontendScopeTest extends AbstractVaultFuncti
     public function identifierPublishedInOptInListResolves(): void
     {
         $identifier  = $this->storeSecret('optin_key_', self::FRONTEND_ACCESSIBLE);
-        $placeholder = sprintf('%%vault(%s)%%', $identifier);
+        $placeholder = sprintf(self::PLACEHOLDER_FORMAT, $identifier);
 
         $request = $this->frontendRequest([
             'plugin.' => [
@@ -583,7 +589,7 @@ final class TypoScriptVaultListenerFrontendScopeTest extends AbstractVaultFuncti
     public function identifierPublishedViaAllowIdentifierResolves(): void
     {
         $identifier  = $this->storeSecret('runtime_key_', self::FRONTEND_ACCESSIBLE);
-        $placeholder = sprintf('%%vault(%s)%%', $identifier);
+        $placeholder = sprintf(self::PLACEHOLDER_FORMAT, $identifier);
 
         // No frontend.typoscript and no site — the eID shape, where A4 is the
         // only available source.
@@ -607,11 +613,11 @@ final class TypoScriptVaultListenerFrontendScopeTest extends AbstractVaultFuncti
     public function unavailableSetupArrayFailsClosedWithoutThrowing(): void
     {
         $identifier  = $this->storeSecret('unavailable_key_', self::FRONTEND_ACCESSIBLE);
-        $placeholder = sprintf('%%vault(%s)%%', $identifier);
+        $placeholder = sprintf(self::PLACEHOLDER_FORMAT, $identifier);
 
         // getSetupArray() throws 1666513645 when setSetupArray() was never called.
         $frontendTypoScript = $this->frontendTypoScript(null);
-        $request            = $this->webRequest('https://example.com/', self::APPLICATION_FRONTEND)
+        $request            = $this->webRequest(self::SITE_BASE_URL, self::APPLICATION_FRONTEND)
             ->withAttribute('frontend.typoscript', $frontendTypoScript);
         unset($GLOBALS['TYPO3_REQUEST']);
 
@@ -647,7 +653,7 @@ final class TypoScriptVaultListenerFrontendScopeTest extends AbstractVaultFuncti
      */
     private function frontendRequest(array $setup = []): ServerRequestInterface
     {
-        $request = $this->webRequest('https://example.com/', self::APPLICATION_FRONTEND)
+        $request = $this->webRequest(self::SITE_BASE_URL, self::APPLICATION_FRONTEND)
             ->withAttribute('frontend.cache.instruction', new CacheInstruction())
             ->withAttribute('frontend.typoscript', $this->frontendTypoScript($setup));
 
@@ -667,7 +673,7 @@ final class TypoScriptVaultListenerFrontendScopeTest extends AbstractVaultFuncti
     {
         unset($GLOBALS['TYPO3_REQUEST']);
 
-        return $this->webRequest('https://example.com/', self::APPLICATION_FRONTEND)
+        return $this->webRequest(self::SITE_BASE_URL, self::APPLICATION_FRONTEND)
             ->withAttribute('frontend.cache.instruction', new CacheInstruction());
     }
 
@@ -677,7 +683,7 @@ final class TypoScriptVaultListenerFrontendScopeTest extends AbstractVaultFuncti
      */
     private function eidShapedRequestKeepingTheGlobal(): ServerRequestInterface
     {
-        return $this->webRequest('https://example.com/', self::APPLICATION_FRONTEND)
+        return $this->webRequest(self::SITE_BASE_URL, self::APPLICATION_FRONTEND)
             ->withAttribute('frontend.cache.instruction', new CacheInstruction());
     }
 

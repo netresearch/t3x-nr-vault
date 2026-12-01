@@ -44,12 +44,14 @@ $dataStructure = '<T3DataStructure>
             <ROOT>
                 <type>array</type>
                 <el>
-                    ' . $vaultSecretElement('apiKey', 'API Key') . '
-                    ' . $vaultSecretElement('apiKey0', 'First key') . '
-                    ' . $vaultSecretElement('apiKey1', 'Second key') . '
-                    ' . $vaultSecretElement('apiKey2', 'Third key') . '
-                    ' . $ordinaryElement('note', 'Note') . '
-                    ' . $ordinaryElement('reference', 'Reference') . '
+                    ' . implode("\n                    ", [
+    $vaultSecretElement('apiKey', 'API Key'),
+    $vaultSecretElement('apiKey0', 'First key'),
+    $vaultSecretElement('apiKey1', 'Second key'),
+    $vaultSecretElement('apiKey2', 'Third key'),
+    $ordinaryElement('note', 'Note'),
+    $ordinaryElement('reference', 'Reference'),
+]) . '
                     <endpoints>
                         <title>Endpoints</title>
                         <type>array</type>

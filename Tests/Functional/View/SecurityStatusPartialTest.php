@@ -31,6 +31,10 @@ use TYPO3\TestingFramework\Core\Functional\FunctionalTestCase;
  */
 final class SecurityStatusPartialTest extends FunctionalTestCase
 {
+    private const NO_SINK_SUMMARY = 'No external audit sink is enabled.';
+
+    private const SINK_DOCS_URL = 'https://example.org/docs/sinks';
+
     /** @var array<non-empty-string> */
     protected array $testExtensionsToLoad = [
         'netresearch/nr-vault',
@@ -97,10 +101,10 @@ final class SecurityStatusPartialTest extends FunctionalTestCase
                     'id'          => 'audit.external_sink',
                     'severity'    => 'critical',
                     'context'     => 'danger',
-                    'summary'     => 'No external audit sink is enabled.',
+                    'summary'     => self::NO_SINK_SUMMARY,
                     'risk'        => 'The audit trail exists only in the database it protects.',
                     'remediation' => 'Enable auditSinkFileEnabled.',
-                    'docsUrl'     => 'https://example.org/docs/sinks',
+                    'docsUrl'     => self::SINK_DOCS_URL,
                 ],
             ],
         ));
@@ -112,10 +116,10 @@ final class SecurityStatusPartialTest extends FunctionalTestCase
         self::assertStringContainsString('<h3 class="callout-title"><code>audit.external_sink</code></h3>', $html);
         self::assertStringNotContainsString('alert-', $html);
         self::assertStringContainsString('audit.external_sink', $html);
-        self::assertStringContainsString('No external audit sink is enabled.', $html);
+        self::assertStringContainsString(self::NO_SINK_SUMMARY, $html);
         self::assertStringContainsString('The audit trail exists only in the database it protects.', $html);
         self::assertStringContainsString('Enable auditSinkFileEnabled.', $html);
-        self::assertStringContainsString('https://example.org/docs/sinks', $html);
+        self::assertStringContainsString(self::SINK_DOCS_URL, $html);
         self::assertStringContainsString('vault:doctor', $html);
     }
 
@@ -138,10 +142,10 @@ final class SecurityStatusPartialTest extends FunctionalTestCase
                     'id'          => 'audit.external_sink',
                     'severity'    => 'critical',
                     'context'     => 'danger',
-                    'summary'     => 'No external audit sink is enabled.',
+                    'summary'     => self::NO_SINK_SUMMARY,
                     'risk'        => 'leaked risk text',
                     'remediation' => 'leaked remediation text',
-                    'docsUrl'     => 'https://example.org/docs/sinks',
+                    'docsUrl'     => self::SINK_DOCS_URL,
                 ],
             ],
         ));
