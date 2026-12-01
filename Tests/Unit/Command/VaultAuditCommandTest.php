@@ -655,8 +655,8 @@ final class VaultAuditCommandTest extends TestCase
 
     /**
      * A failed write aborts the export with a VaultException, whichever
-     * format is written. /dev/full refuses every write with ENOSPC, which is
-     * the short write writeOrFail() guards against. The writers are private,
+     * format is written. The test stream refuses the first write, which is
+     * the failed write writeOrFail() guards against. The writers are private,
      * and the command refuses stream-wrapper paths, so they are called
      * directly.
      */
@@ -680,30 +680,27 @@ final class VaultAuditCommandTest extends TestCase
         ]);
         $export = new AuditChainExport(1, 1, 1, 1, 1, null, null, [$entry]);
 
-        $handle = fopen('/dev/full', 'wb');
-        self::assertIsResource($handle, '/dev/full must be writable in the test environment');
-
-        // PHP reports the refused write as a notice before fwrite() returns.
-        $notices = [];
-        set_error_handler(static function (int $severity, string $message) use (&$notices): bool {
-            $notices[] = $message;
-
-            return true;
-        }, E_NOTICE);
+        CsvLineRefusingStream::$refuseEverything = true;
+        CsvLineRefusingStream::$csvLines         = 0;
+        stream_wrapper_register(CsvLineRefusingStream::SCHEME, CsvLineRefusingStream::class);
 
         try {
-            (new ReflectionMethod(VaultAuditCommand::class, $writer))->invoke($this->createCommand(), $handle, $export);
-            self::fail('A failed write must abort the export.');
-        } catch (VaultException $exception) {
-            self::assertSame('could not write to the export file', $exception->getMessage());
-            self::assertSame(7005647479, $exception->getCode());
-        } finally {
-            restore_error_handler();
-            fclose($handle);
-        }
+            $handle = fopen(CsvLineRefusingStream::SCHEME . '://export', 'wb');
+            self::assertIsResource($handle);
 
-        self::assertCount(1, $notices);
-        self::assertStringContainsString('No space left on device', $notices[0]);
+            try {
+                (new ReflectionMethod(VaultAuditCommand::class, $writer))->invoke($this->createCommand(), $handle, $export);
+                self::fail('A failed write must abort the export.');
+            } catch (VaultException $exception) {
+                self::assertSame('could not write to the export file', $exception->getMessage());
+                self::assertSame(7005647479, $exception->getCode());
+            } finally {
+                fclose($handle);
+            }
+        } finally {
+            CsvLineRefusingStream::$refuseEverything = false;
+            stream_wrapper_unregister(CsvLineRefusingStream::SCHEME);
+        }
     }
 
     /**
@@ -1300,13 +1297,16 @@ final class VaultAuditCommandTest extends TestCase
 
 /**
  * A write-only stream that accepts "# key: value" metadata lines and refuses
- * (returns false from stream_write()) the N-th CSV line after them.
+ * (returns false from stream_write()) the N-th CSV line after them. With
+ * $refuseEverything it refuses every write, metadata lines included.
  *
  * @internal test helper
  */
 final class CsvLineRefusingStream
 {
     public const SCHEME = 'nrvaultcsvrefuse';
+
+    public static bool $refuseEverything = false;
 
     public static int $failingCsvLine = 1;
 
@@ -1322,6 +1322,10 @@ final class CsvLineRefusingStream
 
     public function stream_write(string $data): false|int
     {
+        if (self::$refuseEverything) {
+            return false;
+        }
+
         if (str_starts_with($data, '# ')) {
             return strlen($data);
         }
