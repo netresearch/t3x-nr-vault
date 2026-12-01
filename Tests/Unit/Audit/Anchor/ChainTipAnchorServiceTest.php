@@ -21,6 +21,7 @@ use Netresearch\NrVault\Audit\Sink\AuditSinkRegistryInterface;
 use Netresearch\NrVault\Configuration\ExtensionConfigurationInterface;
 use Netresearch\NrVault\Configuration\SecurityProfile;
 use Netresearch\NrVault\Event\AuditIntegrityAlertEvent;
+use Netresearch\NrVault\Tests\Support\SimulatedFailureException;
 use Netresearch\NrVault\Tests\Unit\Audit\Acknowledgement\PassthroughOverlay;
 use Netresearch\NrVault\Tests\Unit\TestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -28,7 +29,6 @@ use PHPUnit\Framework\Attributes\Test;
 use Psr\EventDispatcher\EventDispatcherInterface;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
-use RuntimeException;
 use TYPO3\CMS\Core\Database\Connection;
 use TYPO3\CMS\Core\Database\ConnectionPool;
 use TYPO3\CMS\Core\Database\Query\Expression\ExpressionBuilder;
@@ -527,7 +527,7 @@ final class ChainTipAnchorServiceTest extends TestCase
                 $seen[] = $event->getAlert()->reason;
 
                 if ($event->getAlert()->reason === AuditIntegrityReason::HashMismatch) {
-                    throw new RuntimeException('notifier exploded', 1750000031);
+                    throw new SimulatedFailureException('notifier exploded', 1750000031);
                 }
 
                 return $event;

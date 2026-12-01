@@ -29,6 +29,7 @@ use Netresearch\NrVault\Http\StreamingTransfer;
 use Netresearch\NrVault\Http\VaultHttpClient;
 use Netresearch\NrVault\Service\VaultServiceInterface;
 use Netresearch\NrVault\Tests\Functional\Http\Fixtures\PinnedDnsResolver;
+use Netresearch\NrVault\Tests\Support\TestHarnessException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
@@ -1126,7 +1127,7 @@ final class StreamingSendTest extends FunctionalTestCase
     {
         $logFile = tempnam(sys_get_temp_dir(), 'nr-vault-stream-server-');
         if ($logFile === false) {
-            throw new RuntimeException('Could not create a log file for the streaming test server', 1790475801);
+            throw new TestHarnessException('Could not create a log file for the streaming test server', 1790475801);
         }
 
         $hitsDirectory = $logFile . '-hits';
@@ -1174,7 +1175,7 @@ final class StreamingSendTest extends FunctionalTestCase
             self::stopServer(keepFiles: true);
         }
 
-        throw new RuntimeException(
+        throw new TestHarnessException(
             'The streaming test server did not start after ' . self::SERVER_START_ATTEMPTS
             . ' attempts. Server output: ' . file_get_contents($logFile),
             1790475802,
@@ -1282,7 +1283,7 @@ final class StreamingSendTest extends FunctionalTestCase
     {
         $socket = stream_socket_server('tcp://' . self::LOOPBACK_HOST . ':0', $errorCode, $errorMessage);
         if ($socket === false) {
-            throw new RuntimeException('Could not reserve a loopback port: ' . $errorMessage, 1790475803);
+            throw new TestHarnessException('Could not reserve a loopback port: ' . $errorMessage, 1790475803);
         }
 
         $name = (string) stream_socket_get_name($socket, false);
@@ -1307,7 +1308,7 @@ final class ArmableThrowingSignal implements CancellationSignalInterface
     public function isCancelled(): bool
     {
         if ($this->armed) {
-            throw new RuntimeException('the signal broke its contract', 1790487301);
+            throw new TestHarnessException('the signal broke its contract', 1790487301);
         }
 
         return false;

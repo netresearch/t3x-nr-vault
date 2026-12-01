@@ -40,6 +40,8 @@ use Netresearch\NrVault\Http\TransportTickerInterface;
 use Netresearch\NrVault\Http\VaultHttpClient;
 use Netresearch\NrVault\Http\VaultHttpClientFactory;
 use Netresearch\NrVault\Service\VaultServiceInterface;
+use Netresearch\NrVault\Tests\Support\SimulatedFailureException;
+use Netresearch\NrVault\Tests\Support\TestHarnessException;
 use Netresearch\NrVault\Tests\Unit\Http\Fixtures\TransferClock;
 use Netresearch\NrVault\Tests\Unit\Http\Fixtures\TransferClockTicker;
 use Netresearch\NrVault\Tests\Unit\TestCase;
@@ -1932,7 +1934,7 @@ final class VaultHttpClientCancellableTest extends TestCase
         return new ClosureTicker(static function (int $tick) use ($step, $microseconds): void {
             usleep($microseconds);
             if ($tick > 250) {
-                throw new RuntimeException('The transport was ticked without end; nothing bounded the loop.', 1790500102);
+                throw new TestHarnessException('The transport was ticked without end; nothing bounded the loop.', 1790500102);
             }
 
             $step($tick);
@@ -2229,7 +2231,7 @@ final class StubbedTransfer
         assert($sink instanceof StreamInterface);
 
         if ($sink->write($bytes) !== strlen($bytes)) {
-            throw new RuntimeException('The sink must accept every byte, or curl aborts the transfer.', 1790500101);
+            throw new TestHarnessException('The sink must accept every byte, or curl aborts the transfer.', 1790500101);
         }
     }
 
@@ -2352,7 +2354,7 @@ final class ClosureTicker implements TransportTickerInterface
         // timeout; fail it as a test instead. Well above anything a test here
         // ticks on purpose, including the 250-tick ceiling of the timed ones.
         if ($this->ticks > 1000) {
-            throw new RuntimeException('The transport was ticked without end; nothing bounded the loop.', 1790500105);
+            throw new TestHarnessException('The transport was ticked without end; nothing bounded the loop.', 1790500105);
         }
 
         ($this->onTick)($this->ticks);
@@ -2415,7 +2417,7 @@ final class ThrowingSignal implements CancellationSignalInterface
         ++$this->asked;
 
         if ($this->asked > $this->falseAnswers) {
-            throw new RuntimeException("the caller's signal blew up", 1786579301);
+            throw new SimulatedFailureException("the caller's signal blew up", 1786579301);
         }
 
         return false;

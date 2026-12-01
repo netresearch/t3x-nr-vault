@@ -24,6 +24,7 @@ use Netresearch\NrVault\Storage\Aws\AwsSecretStoreInterface;
 use Netresearch\NrVault\Storage\Aws\AwsVersionedSecretStoreInterface;
 use Netresearch\NrVault\Storage\ExternalStoreJournal;
 use Netresearch\NrVault\Storage\InstallationMarker;
+use Netresearch\NrVault\Tests\Support\SimulatedFailureException;
 use Netresearch\NrVault\Tests\Unit\TestCase;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -958,7 +959,7 @@ final class AwsSecretsManagerAdapterTest extends TestCase
         }
 
         self::assertCount(1, $this->warnings);
-        self::assertStringContainsString('RuntimeException', $this->warnings[0]);
+        self::assertStringContainsString(SimulatedFailureException::class, $this->warnings[0]);
         self::assertStringNotContainsString('newer', $this->warnings[0]);
     }
 
@@ -1190,7 +1191,7 @@ final class AwsSecretsManagerAdapterTest extends TestCase
     {
         $this->awsCalls[] = 'write:' . $identifier;
         if ($this->awsWritesAllowed !== null && $this->awsWritesAllowed-- <= 0) {
-            throw new RuntimeException('aws write refused', 4778462884);
+            throw new SimulatedFailureException('aws write refused', 4778462884);
         }
 
         $this->aws[$identifier]       = $data;
@@ -1328,7 +1329,7 @@ final class AwsSecretsManagerAdapterTest extends TestCase
                     $this->rows[$secret->getIdentifier()] = $secret->withUid(99);
                 }
 
-                throw new RuntimeException('row write failed', 4778462882);
+                throw new SimulatedFailureException('row write failed', 4778462882);
             }
 
             $saved                               = $secret->getUid() === null ? $secret->withUid(count($this->rows) + 1) : $secret;
@@ -1338,7 +1339,7 @@ final class AwsSecretsManagerAdapterTest extends TestCase
         });
         $repository->method('delete')->willReturnCallback(function (Secret $secret): void {
             if ($this->failRowDelete) {
-                throw new RuntimeException('row delete failed', 4778462883);
+                throw new SimulatedFailureException('row delete failed', 4778462883);
             }
 
             unset($this->rows[$secret->getIdentifier()]);

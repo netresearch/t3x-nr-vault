@@ -11,7 +11,7 @@ namespace Netresearch\NrVault\Tests\Unit\Http\Fixtures;
 
 use Closure;
 use Netresearch\NrVault\Http\TransportTickerInterface;
-use RuntimeException;
+use Netresearch\NrVault\Tests\Support\TestHarnessException;
 
 /**
  * Controlled only by isolated idle-bound tests; never loaded in the parent process.
@@ -63,7 +63,7 @@ final class TransferClockTicker implements TransportTickerInterface
     public function tick(): void
     {
         if (++$this->ticks > 20) {
-            throw new RuntimeException(
+            throw new TestHarnessException(
                 'Controlled transfer exceeded the test tick ceiling',
                 1791599700,
             );

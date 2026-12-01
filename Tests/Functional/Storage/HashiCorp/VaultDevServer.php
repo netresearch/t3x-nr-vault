@@ -10,7 +10,7 @@ declare(strict_types=1);
 namespace Netresearch\NrVault\Tests\Functional\Storage\HashiCorp;
 
 use GuzzleHttp\Client;
-use RuntimeException;
+use Netresearch\NrVault\Tests\Support\TestHarnessException;
 use Testcontainers\Container\GenericContainer;
 use Testcontainers\Container\StartedGenericContainer;
 use Throwable;
@@ -304,7 +304,7 @@ final class VaultDevServer
             usleep(500_000);
         }
 
-        throw new RuntimeException(sprintf("The token review stub did not answer within 60 seconds. Last attempt: %s\nIts log:\n%s", $seen, substr($stub->logs(), -2000)), 1794400106);
+        throw new TestHarnessException(sprintf("The token review stub did not answer within 60 seconds. Last attempt: %s\nIts log:\n%s", $seen, substr($stub->logs(), -2000)), 1794400106);
     }
 
     /**
@@ -344,7 +344,7 @@ final class VaultDevServer
             $inspect = 'inspect failed: ' . $e->getMessage();
         }
 
-        throw new RuntimeException(
+        throw new TestHarnessException(
             sprintf("Container did not answer %s %s within 120 seconds. Last attempt: %s\nState: %s\nIts log:\n%s", $method, $path, $seen, $inspect, substr($container->logs(), -2000)),
             1794400104,
         );
@@ -368,7 +368,7 @@ final class VaultDevServer
     private function expectOk(array $result): void
     {
         if ($result['status'] < 200 || $result['status'] >= 300) {
-            throw new RuntimeException(sprintf('Vault provisioning step failed with HTTP %d', $result['status']), 1794400102);
+            throw new TestHarnessException(sprintf('Vault provisioning step failed with HTTP %d', $result['status']), 1794400102);
         }
     }
 
@@ -397,7 +397,7 @@ final class VaultDevServer
         }
 
         if (!is_string($value) || $value === '') {
-            throw new RuntimeException('Vault answered without ' . implode('.', $path), 1794400103);
+            throw new TestHarnessException('Vault answered without ' . implode('.', $path), 1794400103);
         }
 
         return $value;

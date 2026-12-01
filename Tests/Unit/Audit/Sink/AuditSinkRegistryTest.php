@@ -20,6 +20,7 @@ use Netresearch\NrVault\Audit\Sink\SinkDeliveryState;
 use Netresearch\NrVault\Audit\Sink\SinkDeliveryStateRepositoryInterface;
 use Netresearch\NrVault\Event\AuditIntegrityAlertEvent;
 use Netresearch\NrVault\Exception\AuditSinkException;
+use Netresearch\NrVault\Tests\Support\SimulatedFailureException;
 use Netresearch\NrVault\Tests\Unit\TestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -290,7 +291,7 @@ final class AuditSinkRegistryTest extends TestCase
     public function aThrowingEventListenerDoesNotBreakTheDispatch(): void
     {
         $dispatcher = new ForwardingEventDispatcher(static function (): never {
-            throw new RuntimeException('listener exploded', 6282578635);
+            throw new SimulatedFailureException('listener exploded', 6282578635);
         });
 
         $registry = $this->createSubject(

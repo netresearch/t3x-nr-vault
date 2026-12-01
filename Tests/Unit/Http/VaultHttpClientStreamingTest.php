@@ -37,6 +37,8 @@ use Netresearch\NrVault\Http\StreamingTransfer;
 use Netresearch\NrVault\Http\TransportTickerInterface;
 use Netresearch\NrVault\Http\VaultHttpClient;
 use Netresearch\NrVault\Service\VaultServiceInterface;
+use Netresearch\NrVault\Tests\Support\SimulatedFailureException;
+use Netresearch\NrVault\Tests\Support\TestHarnessException;
 use Netresearch\NrVault\Tests\Unit\Http\Fixtures\TransferClock;
 use Netresearch\NrVault\Tests\Unit\Http\Fixtures\TransferClockTicker;
 use Netresearch\NrVault\Tests\Unit\TestCase;
@@ -2075,7 +2077,7 @@ final class StreamStubTransfer
         assert($sink instanceof StreamInterface);
 
         if ($sink->write($bytes) !== 0) {
-            throw new RuntimeException('The sink accepted a write past its limit.', 1790487105);
+            throw new TestHarnessException('The sink accepted a write past its limit.', 1790487105);
         }
     }
 
@@ -2085,7 +2087,7 @@ final class StreamStubTransfer
         assert($sink instanceof StreamInterface);
 
         if ($sink->write($bytes) !== strlen($bytes)) {
-            throw new RuntimeException('The sink must accept every byte, or curl aborts the transfer.', 1790487104);
+            throw new TestHarnessException('The sink must accept every byte, or curl aborts the transfer.', 1790487104);
         }
     }
 
@@ -2174,7 +2176,7 @@ final class StreamStepTicker implements TransportTickerInterface
         // timeout; fail it as a test instead. A sleeping ticker gets a lower
         // ceiling so that failure still arrives within seconds.
         if ($this->ticks > ($this->sleepMicroseconds > 0 ? 250 : 10_000)) {
-            throw new RuntimeException('The transport was ticked without end; nothing bounded the loop.', 1790475903);
+            throw new TestHarnessException('The transport was ticked without end; nothing bounded the loop.', 1790475903);
         }
 
         $step = $this->script[$this->ticks] ?? null;
@@ -2222,7 +2224,7 @@ final class StreamThrowingSignal implements CancellationSignalInterface
         ++$this->asked;
 
         if ($this->asked > $this->falseAnswers) {
-            throw new RuntimeException("the caller's signal blew up", 1790475902);
+            throw new SimulatedFailureException("the caller's signal blew up", 1790475902);
         }
 
         return false;
