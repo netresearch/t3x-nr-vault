@@ -30,10 +30,14 @@ use Symfony\Component\Console\Tester\CommandTester;
 #[CoversClass(VaultDoctorCommand::class)]
 final class VaultDoctorCommandTest extends TestCase
 {
+    private const PASS_SUMMARY = 'all good';
+
+    private const CONTAINER_FAILURE_MESSAGE = 'container is broken';
+
     #[Test]
     public function aCleanReportExitsZero(): void
     {
-        $tester = $this->tester($this->report([Finding::pass('a.ok', 'all good')]));
+        $tester = $this->tester($this->report([Finding::pass('a.ok', self::PASS_SUMMARY)]));
 
         self::assertSame(0, $tester->execute([]));
         self::assertStringContainsString('audit-ready', $tester->getDisplay());
@@ -43,7 +47,7 @@ final class VaultDoctorCommandTest extends TestCase
     public function warningsOnlyExitOne(): void
     {
         $tester = $this->tester($this->report([
-            Finding::pass('a.ok', 'all good'),
+            Finding::pass('a.ok', self::PASS_SUMMARY),
             Finding::warning('a.warn', 'CLI access is on', 'shell reads secrets', 'disable allowCliAccess'),
         ]));
 
@@ -58,7 +62,7 @@ final class VaultDoctorCommandTest extends TestCase
     public function anyCriticalExitsTwo(): void
     {
         $tester = $this->tester($this->report([
-            Finding::pass('a.ok', 'all good'),
+            Finding::pass('a.ok', self::PASS_SUMMARY),
             Finding::critical('audit.external_sink', 'no sink', 'no evidence', 'enable a sink'),
         ]));
 
@@ -137,7 +141,7 @@ final class VaultDoctorCommandTest extends TestCase
     #[Test]
     public function jsonOutputOfACleanReportStillExitsZero(): void
     {
-        $tester = $this->tester($this->report([Finding::pass('a.ok', 'all good')]));
+        $tester = $this->tester($this->report([Finding::pass('a.ok', self::PASS_SUMMARY)]));
 
         self::assertSame(0, $tester->execute(['--format' => 'json']));
 
@@ -236,19 +240,19 @@ final class VaultDoctorCommandTest extends TestCase
     public function aDoctorThatCannotRunExitsTwo(): void
     {
         $doctor = self::createStub(VaultDoctorServiceInterface::class);
-        $doctor->method('run')->willThrowException(new RuntimeException('container is broken'));
+        $doctor->method('run')->willThrowException(new RuntimeException(self::CONTAINER_FAILURE_MESSAGE));
 
         $tester = new CommandTester(new VaultDoctorCommand($doctor));
 
         self::assertSame(2, $tester->execute([]));
-        self::assertStringContainsString('container is broken', $tester->getDisplay());
+        self::assertStringContainsString(self::CONTAINER_FAILURE_MESSAGE, $tester->getDisplay());
     }
 
     #[Test]
     public function aDoctorThatCannotRunReportsTheFailureInJsonToo(): void
     {
         $doctor = self::createStub(VaultDoctorServiceInterface::class);
-        $doctor->method('run')->willThrowException(new RuntimeException('container is broken'));
+        $doctor->method('run')->willThrowException(new RuntimeException(self::CONTAINER_FAILURE_MESSAGE));
 
         $tester = new CommandTester(new VaultDoctorCommand($doctor));
 
@@ -257,7 +261,7 @@ final class VaultDoctorCommandTest extends TestCase
         $payload = $this->decode($tester->getDisplay());
         self::assertSame(2, $payload['exitCode']);
         self::assertIsString($payload['error']);
-        self::assertStringContainsString('container is broken', $payload['error']);
+        self::assertStringContainsString(self::CONTAINER_FAILURE_MESSAGE, $payload['error']);
     }
 
     #[Test]

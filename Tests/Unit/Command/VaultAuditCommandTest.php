@@ -55,6 +55,8 @@ final class VaultAuditCommandTest extends TestCase
 
     private const VERIFY_EXPORT_FILE = 'vfs://exports/b.json';
 
+    private const REMOTE_IP_ADDRESS = '10.0.0.1';
+
     private AuditLogServiceInterface&MockObject $auditLogService;
 
     private AuditChainAnchorStoreInterface&MockObject $anchorStore;
@@ -439,7 +441,7 @@ final class VaultAuditCommandTest extends TestCase
             'actor_uid'         => 1,
             'actor_username'    => 'admin',
             'actor_type'        => 'be_user',
-            'ip_address'        => '10.0.0.1',
+            'ip_address'        => self::REMOTE_IP_ADDRESS,
             'entry_hash'        => 'csvhash',
             'previous_hash'     => '',
             'context'           => '{}',
@@ -790,7 +792,7 @@ final class VaultAuditCommandTest extends TestCase
                 'actor_uid'         => 2,
                 'actor_username'    => 'editor',
                 'actor_type'        => 'be_user',
-                'ip_address'        => '10.0.0.1',
+                'ip_address'        => self::REMOTE_IP_ADDRESS,
                 'entry_hash'        => 'hash2',
                 'previous_hash'     => 'hash1',
                 'context'           => '{}',
@@ -895,7 +897,7 @@ final class VaultAuditCommandTest extends TestCase
             'actor_uid'         => 1,
             'actor_username'    => '@SUM(A1)',
             'actor_type'        => 'be_user',
-            'ip_address'        => '10.0.0.1',
+            'ip_address'        => self::REMOTE_IP_ADDRESS,
             'entry_hash'        => 'csvhash',
             'previous_hash'     => '',
             'context'           => '{}',
@@ -929,7 +931,7 @@ final class VaultAuditCommandTest extends TestCase
             'actor_uid'         => 1,
             'actor_username'    => 'admin',
             'actor_type'        => 'be_user',
-            'ip_address'        => '10.0.0.1',
+            'ip_address'        => self::REMOTE_IP_ADDRESS,
             'user_agent'        => "=cmd|'/c calc'!A1",
             'request_id'        => '@SUM(1+1)',
             'entry_hash'        => 'hash',
@@ -972,7 +974,7 @@ final class VaultAuditCommandTest extends TestCase
             'actor_uid'         => 1,
             'actor_username'    => 'admin',
             'actor_type'        => 'be_user',
-            'ip_address'        => '10.0.0.1',
+            'ip_address'        => self::REMOTE_IP_ADDRESS,
             'user_agent'        => $payload,
             'request_id'        => '',
             'entry_hash'        => 'hash',

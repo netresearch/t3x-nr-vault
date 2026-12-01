@@ -18,15 +18,19 @@ use PHPUnit\Framework\Attributes\Test;
 #[CoversClass(Typo3VersionRange::class)]
 final class Typo3VersionRangeTest extends TestCase
 {
+    private const SUPPORTED_RANGE = '13.4.0-14.99.99';
+
+    private const MINIMUM_VERSION = '13.4.0';
+
     #[Test]
     public function parsesTheExtensionsOwnConstraint(): void
     {
-        $range = Typo3VersionRange::fromConstraint('13.4.0-14.99.99');
+        $range = Typo3VersionRange::fromConstraint(self::SUPPORTED_RANGE);
 
         self::assertInstanceOf(Typo3VersionRange::class, $range);
-        self::assertSame('13.4.0', $range->minimum);
+        self::assertSame(self::MINIMUM_VERSION, $range->minimum);
         self::assertSame('14.99.99', $range->maximum);
-        self::assertSame('13.4.0-14.99.99', (string) $range);
+        self::assertSame(self::SUPPORTED_RANGE, (string) $range);
     }
 
     #[Test]
@@ -35,7 +39,7 @@ final class Typo3VersionRangeTest extends TestCase
         $range = Typo3VersionRange::fromConstraint('  13.4.0 - 14.99.99  ');
 
         self::assertInstanceOf(Typo3VersionRange::class, $range);
-        self::assertSame('13.4.0', $range->minimum);
+        self::assertSame(self::MINIMUM_VERSION, $range->minimum);
     }
 
     /**
@@ -56,7 +60,7 @@ final class Typo3VersionRangeTest extends TestCase
     public static function unusableConstraintProvider(): iterable
     {
         yield 'empty' => [''];
-        yield 'single version' => ['13.4.0'];
+        yield 'single version' => [self::MINIMUM_VERSION];
         yield 'composer caret syntax' => ['^13.4'];
         yield 'three parts' => ['13.4.0-14.0.0-15.0.0'];
         yield 'missing lower bound' => ['-14.99.99'];
@@ -68,7 +72,7 @@ final class Typo3VersionRangeTest extends TestCase
     #[DataProvider('containmentProvider')]
     public function boundsAreInclusive(string $version, bool $expected): void
     {
-        $range = Typo3VersionRange::fromConstraint('13.4.0-14.99.99');
+        $range = Typo3VersionRange::fromConstraint(self::SUPPORTED_RANGE);
 
         self::assertInstanceOf(Typo3VersionRange::class, $range);
         self::assertSame($expected, $range->contains($version));
@@ -79,7 +83,7 @@ final class Typo3VersionRangeTest extends TestCase
      */
     public static function containmentProvider(): iterable
     {
-        yield 'lower bound' => ['13.4.0', true];
+        yield 'lower bound' => [self::MINIMUM_VERSION, true];
         yield 'upper bound' => ['14.99.99', true];
         yield 'inside' => ['14.3.2', true];
         yield 'below' => ['13.3.9', false];

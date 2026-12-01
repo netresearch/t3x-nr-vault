@@ -25,6 +25,14 @@ use PHPUnit\Framework\Attributes\Test;
 #[CoversClass(VaultService::class)]
 final class VaultListAdapterCompatibilityTest extends TestCase
 {
+    private const PERCENT_IDENTIFIER = 'app%key';
+
+    private const BACKSLASH_IDENTIFIER = 'app\key';
+
+    private const BRACKET_IDENTIFIER = 'app[abc]';
+
+    private const MULTIBYTE_IDENTIFIER = 'appékey';
+
     /**
      * @param list<string> $expected
      */
@@ -52,15 +60,15 @@ final class VaultListAdapterCompatibilityTest extends TestCase
                 'App_key',
                 'app_key_extra',
                 'billing_key',
-                'app%key',
-                'app\key',
-                'app[abc]',
-                'appékey',
+                self::PERCENT_IDENTIFIER,
+                self::BACKSLASH_IDENTIFIER,
+                self::BRACKET_IDENTIFIER,
+                self::MULTIBYTE_IDENTIFIER,
             ],
         ];
         yield 'literal underscore' => ['APP_*', ['App_key', 'app_key_extra']];
         yield 'exact without star' => ['app_key', ['App_key']];
-        yield 'middle star' => ['app*key', ['App_key', 'app%key', 'app\key', 'appékey']];
+        yield 'middle star' => ['app*key', ['App_key', self::PERCENT_IDENTIFIER, self::BACKSLASH_IDENTIFIER, self::MULTIBYTE_IDENTIFIER]];
         yield 'multiple stars' => ['a**p_*key', ['App_key']];
         yield 'all stars' => [
             '***',
@@ -68,17 +76,17 @@ final class VaultListAdapterCompatibilityTest extends TestCase
                 'App_key',
                 'app_key_extra',
                 'billing_key',
-                'app%key',
-                'app\key',
-                'app[abc]',
-                'appékey',
+                self::PERCENT_IDENTIFIER,
+                self::BACKSLASH_IDENTIFIER,
+                self::BRACKET_IDENTIFIER,
+                self::MULTIBYTE_IDENTIFIER,
             ],
         ];
         yield 'empty matches no candidates' => ['', []];
-        yield 'percent is literal' => ['app%key', ['app%key']];
-        yield 'backslash is literal' => ['app\*', ['app\key']];
-        yield 'regex bracket syntax is literal' => ['app[abc]', ['app[abc]']];
-        yield 'multibyte bytes are literal' => ['appé*', ['appékey']];
+        yield 'percent is literal' => [self::PERCENT_IDENTIFIER, [self::PERCENT_IDENTIFIER]];
+        yield 'backslash is literal' => ['app\*', [self::BACKSLASH_IDENTIFIER]];
+        yield 'regex bracket syntax is literal' => [self::BRACKET_IDENTIFIER, [self::BRACKET_IDENTIFIER]];
+        yield 'multibyte bytes are literal' => ['appé*', [self::MULTIBYTE_IDENTIFIER]];
         yield 'multibyte case is not folded' => ['appÉ*', []];
         yield 'long pattern does not compile a regex' => [str_repeat('*', 100000) . 'app_key', ['App_key']];
         yield 'long literal cannot match a short candidate' => [str_repeat('x', 100000), []];
@@ -109,10 +117,10 @@ final class VaultListAdapterCompatibilityTest extends TestCase
                         'App_key',
                         'app_key_extra',
                         'billing_key',
-                        'app%key',
-                        'app\key',
-                        'app[abc]',
-                        'appékey',
+                        self::PERCENT_IDENTIFIER,
+                        self::BACKSLASH_IDENTIFIER,
+                        self::BRACKET_IDENTIFIER,
+                        self::MULTIBYTE_IDENTIFIER,
                     ],
                 ),
             );

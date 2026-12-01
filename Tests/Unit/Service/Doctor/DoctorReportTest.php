@@ -24,6 +24,8 @@ use PHPUnit\Framework\Attributes\Test;
 #[CoversClass(Finding::class)]
 final class DoctorReportTest extends TestCase
 {
+    private const DOCS_URL = 'https://example.org/docs';
+
     /**
      * The exit-code contract a CI gate is written against. Documented in
      * Developer/Commands.rst; if this table changes, that document is wrong.
@@ -125,7 +127,7 @@ final class DoctorReportTest extends TestCase
                     summary: 'no sink',
                     risk: 'no external evidence',
                     remediation: 'enable a sink',
-                    docsUrl: 'https://example.org/docs',
+                    docsUrl: self::DOCS_URL,
                     details: ['reasonCode' => 'NO_EXTERNAL_SINK'],
                 ),
             ],
@@ -145,7 +147,7 @@ final class DoctorReportTest extends TestCase
         self::assertSame('audit.external_sink', $sinkFinding['id']);
         self::assertSame('critical', $sinkFinding['severity']);
         self::assertSame('enable a sink', $sinkFinding['remediation']);
-        self::assertSame('https://example.org/docs', $sinkFinding['docsUrl']);
+        self::assertSame(self::DOCS_URL, $sinkFinding['docsUrl']);
         self::assertSame(['reasonCode' => 'NO_EXTERNAL_SINK'], $sinkFinding['details']);
 
         // Passing controls stay in the payload so "N of M" needs no second source.
@@ -165,7 +167,7 @@ final class DoctorReportTest extends TestCase
             summary: 'reads are not logged',
             risk: 'no record of consumption',
             remediation: 'enable auditReads',
-            docsUrl: 'https://example.org/docs',
+            docsUrl: self::DOCS_URL,
             details: ['auditReads' => false],
         );
 

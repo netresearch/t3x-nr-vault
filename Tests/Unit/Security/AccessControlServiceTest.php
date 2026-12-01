@@ -37,6 +37,10 @@ use function defined;
 #[AllowMockObjectsWithoutExpectations]
 final class AccessControlServiceTest extends TestCase
 {
+    private const NOT_DELETED_RESTRICTION = 'deleted = 0';
+
+    private const NAMED_PARAMETER = ':dcValue1';
+
     private AccessControlService $subject;
 
     private ExtensionConfigurationInterface&MockObject $configuration;
@@ -1339,7 +1343,7 @@ final class AccessControlServiceTest extends TestCase
         $expressionBuilder = $this->createMock(ExpressionBuilder::class);
         $expressionBuilder
             ->method('eq')
-            ->willReturn('deleted = 0');
+            ->willReturn(self::NOT_DELETED_RESTRICTION);
 
         $queryBuilder = $this->createMock(QueryBuilder::class);
         $queryBuilder->method('getRestrictions')->willReturn($restrictions);
@@ -1347,7 +1351,7 @@ final class AccessControlServiceTest extends TestCase
         $queryBuilder->method('from')->willReturnSelf();
         $queryBuilder->method('where')->willReturnSelf();
         $queryBuilder->method('expr')->willReturn($expressionBuilder);
-        $queryBuilder->method('createNamedParameter')->willReturn(':dcValue1');
+        $queryBuilder->method('createNamedParameter')->willReturn(self::NAMED_PARAMETER);
         $queryBuilder->method('executeQuery')->willReturn($result);
 
         // Tests that fail before the group lookup never reach the pool, so it
@@ -1385,7 +1389,7 @@ final class AccessControlServiceTest extends TestCase
         $result->method('fetchAllAssociative')->willReturn($rows);
 
         $expressionBuilder = $this->createMock(ExpressionBuilder::class);
-        $expressionBuilder->method('eq')->willReturn('deleted = 0');
+        $expressionBuilder->method('eq')->willReturn(self::NOT_DELETED_RESTRICTION);
 
         $queryBuilder = $this->createMock(QueryBuilder::class);
         $queryBuilder
@@ -1401,7 +1405,7 @@ final class AccessControlServiceTest extends TestCase
                 static function (mixed $value, mixed $type = null) use (&$capturedParameters): string {
                     $capturedParameters[] = [$value, $type];
 
-                    return ':dcValue1';
+                    return self::NAMED_PARAMETER;
                 },
             );
         $queryBuilder->method('executeQuery')->willReturn($result);
@@ -1439,7 +1443,7 @@ final class AccessControlServiceTest extends TestCase
             $result->method('fetchAllAssociative')->willReturn($rows);
 
             $expressionBuilder = $this->createMock(ExpressionBuilder::class);
-            $expressionBuilder->method('eq')->willReturn('deleted = 0');
+            $expressionBuilder->method('eq')->willReturn(self::NOT_DELETED_RESTRICTION);
 
             $queryBuilder = $this->createMock(QueryBuilder::class);
             $queryBuilder->method('getRestrictions')->willReturn($this->createMock(DefaultRestrictionContainer::class));
@@ -1447,7 +1451,7 @@ final class AccessControlServiceTest extends TestCase
             $queryBuilder->method('from')->willReturnSelf();
             $queryBuilder->method('where')->willReturnSelf();
             $queryBuilder->method('expr')->willReturn($expressionBuilder);
-            $queryBuilder->method('createNamedParameter')->willReturn(':dcValue1');
+            $queryBuilder->method('createNamedParameter')->willReturn(self::NAMED_PARAMETER);
             $queryBuilder->method('executeQuery')->willReturn($result);
 
             $connectionPool = self::createStub(ConnectionPool::class);

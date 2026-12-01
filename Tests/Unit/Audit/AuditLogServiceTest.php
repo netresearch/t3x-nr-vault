@@ -65,6 +65,8 @@ final class AuditLogServiceTest extends TestCase
 
     private const USER_AGENT = 'curl/8';
 
+    private const RELEASE_LOCK_STATEMENT = 'SELECT RELEASE_LOCK("nr_vault_audit")';
+
     private ?AuditLogService $subject = null;
 
     private ?MockObject $connectionPool = null;
@@ -2382,7 +2384,7 @@ final class AuditLogServiceTest extends TestCase
             // RELEASE_LOCK must have been called even though the exception
             // propagates out of log().
             self::assertContains(
-                'SELECT RELEASE_LOCK("nr_vault_audit")',
+                self::RELEASE_LOCK_STATEMENT,
                 $executeStatementCalls,
                 'Named lock must be released when beginTransaction() throws',
             );
@@ -3332,7 +3334,7 @@ final class AuditLogServiceTest extends TestCase
 
         $this->getSubject()->log('s', 'create', true);
 
-        self::assertContains('SELECT RELEASE_LOCK("nr_vault_audit")', $statements);
+        self::assertContains(self::RELEASE_LOCK_STATEMENT, $statements);
     }
 
     /**
@@ -3361,7 +3363,7 @@ final class AuditLogServiceTest extends TestCase
             $this->getSubject()->log('s', 'create', true);
             self::fail('a failed write must surface as an AuditWriteException');
         } catch (AuditWriteException) {
-            self::assertContains('SELECT RELEASE_LOCK("nr_vault_audit")', $statements);
+            self::assertContains(self::RELEASE_LOCK_STATEMENT, $statements);
         }
     }
 

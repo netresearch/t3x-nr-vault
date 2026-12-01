@@ -40,6 +40,8 @@ use function array_slice;
 #[CoversNothing] // both subjects live under Tests/, never a coverage target
 final class ApiSurfaceRendererTest extends TestCase
 {
+    private const SHOUT_METHOD_SURFACE = ' :: method shout(): string';
+
     #[Test]
     public function aWidenedConstructorIsTheOnlyDifferenceTheRendererReports(): void
     {
@@ -99,7 +101,7 @@ final class ApiSurfaceRendererTest extends TestCase
         self::assertSame([], $diff->removed);
         self::assertSame([], $diff->changed);
         self::assertSame(
-            [AddedMethod::class . ' :: method shout(): string'],
+            [AddedMethod::class . self::SHOUT_METHOD_SURFACE],
             $diff->added,
         );
         self::assertStringContainsString('regenerate the snapshot', $diff->describe());
@@ -115,7 +117,7 @@ final class ApiSurfaceRendererTest extends TestCase
         self::assertSame([], $diff->added);
         self::assertSame([], $diff->changed);
         self::assertSame(
-            [NarrowConstructor::class . ' :: method shout(): string'],
+            [NarrowConstructor::class . self::SHOUT_METHOD_SURFACE],
             $diff->removed,
         );
     }
@@ -218,7 +220,7 @@ final class ApiSurfaceRendererTest extends TestCase
         self::assertSame('breaking', $diff->verdict());
         self::assertSame([], $diff->added, 'Additive for a caller is not additive for an implementation.');
         self::assertSame(
-            [ExtensionPointWithAddedMethod::class . ' :: method shout(): string'],
+            [ExtensionPointWithAddedMethod::class . self::SHOUT_METHOD_SURFACE],
             $diff->implementerBreaks,
         );
         self::assertStringContainsString('breaks every existing implementation', $diff->describe());
@@ -233,7 +235,7 @@ final class ApiSurfaceRendererTest extends TestCase
         self::assertSame('additive', $diff->verdict());
         self::assertSame([], $diff->implementerBreaks);
         self::assertSame(
-            [ConsumedInterfaceWithAddedMethod::class . ' :: method shout(): string'],
+            [ConsumedInterfaceWithAddedMethod::class . self::SHOUT_METHOD_SURFACE],
             $diff->added,
         );
     }

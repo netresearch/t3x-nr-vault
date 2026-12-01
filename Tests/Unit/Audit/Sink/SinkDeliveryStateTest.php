@@ -29,6 +29,8 @@ use PHPUnit\Framework\Attributes\Test;
 #[CoversClass(SinkDeliveryState::class)]
 final class SinkDeliveryStateTest extends TestCase
 {
+    private const DELIVERY_ERROR = 'connection refused';
+
     #[Test]
     public function fromArrayReadsAWellFormedRow(): void
     {
@@ -37,7 +39,7 @@ final class SinkDeliveryStateTest extends TestCase
             'lastFailureAt'       => 1_700_000_500,
             'consecutiveFailures' => 3,
             'totalFailures'       => 12,
-            'lastError'           => 'connection refused',
+            'lastError'           => self::DELIVERY_ERROR,
         ]);
 
         self::assertSame('syslog', $state->sinkIdentifier);
@@ -45,7 +47,7 @@ final class SinkDeliveryStateTest extends TestCase
         self::assertSame(1_700_000_500, $state->lastFailureAt);
         self::assertSame(3, $state->consecutiveFailures);
         self::assertSame(12, $state->totalFailures);
-        self::assertSame('connection refused', $state->lastError);
+        self::assertSame(self::DELIVERY_ERROR, $state->lastError);
     }
 
     /**
@@ -159,7 +161,7 @@ final class SinkDeliveryStateTest extends TestCase
             lastFailureAt: 1_700_000_500,
             consecutiveFailures: 3,
             totalFailures: 12,
-            lastError: 'connection refused',
+            lastError: self::DELIVERY_ERROR,
         );
 
         $restored = SinkDeliveryState::fromArray($original->sinkIdentifier, $original->toArray());

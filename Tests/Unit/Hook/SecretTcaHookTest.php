@@ -53,6 +53,18 @@ final class SecretTcaHookTest extends TestCase
      */
     private const NOT_ABORTED = 'the hook must not abort this record';
 
+    private const SECRET_IDENTIFIER = 'api/token';
+
+    private const CREATE_DENIED_MESSAGE_PREFIX = 'Vault secret creation requires the secret.create permission ';
+
+    private const AUDIT_FAILURE_MESSAGE = 'audit sink down';
+
+    private const DELETE_FAILURE_MESSAGE = 'delete refused';
+
+    private const FUTURE_EXPIRY = '2030-01-01T00:00:00+00:00';
+
+    private const TCA_FIELD_METADATA = '{"source":"tca_field"}';
+
     private VaultServiceInterface&MockObject $vaultService;
 
     private AuditLogServiceInterface&MockObject $auditService;
@@ -264,7 +276,7 @@ final class SecretTcaHookTest extends TestCase
         // A resolvable secret, so the test proves the command is dropped by
         // the command filter rather than by an empty repository lookup.
         $this->secretRepository->method('findByUidIncludingDisabled')->willReturn(
-            SecretFixtureBuilder::create('api/token')->withUid(1)->buildSecret(),
+            SecretFixtureBuilder::create(self::SECRET_IDENTIFIER)->withUid(1)->buildSecret(),
         );
         $this->vaultService->expects($this->never())->method('delete');
         $this->auditService->expects($this->never())->method('log');
@@ -290,9 +302,9 @@ final class SecretTcaHookTest extends TestCase
     public function cmdmapPreProcessStillRoutesDeleteThroughTheVaultService(): void
     {
         $this->secretRepository->method('findByUidIncludingDisabled')->willReturn(
-            SecretFixtureBuilder::create('api/token')->withUid(1)->buildSecret(),
+            SecretFixtureBuilder::create(self::SECRET_IDENTIFIER)->withUid(1)->buildSecret(),
         );
-        $this->vaultService->expects($this->once())->method('delete')->with('api/token', 'Deleted via FormEngine');
+        $this->vaultService->expects($this->once())->method('delete')->with(self::SECRET_IDENTIFIER, 'Deleted via FormEngine');
 
         $dataHandler = $this->createMock(DataHandler::class);
         $this->hook->processCmdmap_preProcess('delete', self::TABLE, 1, null, $dataHandler);
@@ -604,7 +616,7 @@ final class SecretTcaHookTest extends TestCase
         // TCA defaults.
         self::assertNull($fieldArray, 'A refused create must invalidate the field array, not merely empty it.');
         self::assertSame(
-            ['Vault secret creation requires the secret.create permission '
+            [self::CREATE_DENIED_MESSAGE_PREFIX
                 . '(Create denied: missing secret.create permission) — the record was not created.'],
             $messages,
         );
@@ -652,7 +664,7 @@ final class SecretTcaHookTest extends TestCase
 
         self::assertNull($fieldArray);
         self::assertSame(
-            ['Vault secret creation requires the secret.create permission '
+            [self::CREATE_DENIED_MESSAGE_PREFIX
                 . '(Create access denied) — the record was not created.'],
             $messages,
         );
@@ -816,7 +828,7 @@ final class SecretTcaHookTest extends TestCase
         $accessControl->method('canCreate')->willReturn(true);
         $accessControl->method('isGranted')->willReturn(false);
 
-        $this->auditService->method('log')->willThrowException(new RuntimeException('audit sink down'));
+        $this->auditService->method('log')->willThrowException(new RuntimeException(self::AUDIT_FAILURE_MESSAGE));
 
         $hook = new SecretTcaHook(
             $this->vaultService,
@@ -840,7 +852,7 @@ final class SecretTcaHookTest extends TestCase
             [
                 'Vault audit logging of the refused secret creation failed: audit sink down'
                 . ' — the creation was refused regardless.',
-                'Vault secret creation requires the secret.create permission '
+                self::CREATE_DENIED_MESSAGE_PREFIX
                 . '(Create denied: missing secret.create permission) — the record was not created.',
             ],
             $messages,
@@ -858,10 +870,10 @@ final class SecretTcaHookTest extends TestCase
     #[DataProvider('refusedCommandProvider')]
     public function cmdmapPreProcessRefusesTheCommand(string $command, string $reason): void
     {
-        $this->stubBackendRecords([['identifier' => 'api/token']]);
+        $this->stubBackendRecords([['identifier' => self::SECRET_IDENTIFIER]]);
 
         $this->auditService->expects($this->once())->method('log')->with(
-            'api/token',
+            self::SECRET_IDENTIFIER,
             'access_denied',
             false,
             'Command refused: ' . $command,
@@ -916,7 +928,7 @@ final class SecretTcaHookTest extends TestCase
     #[Test]
     public function cmdmapPreProcessReadsTheUndeleteTargetIncludingSoftDeletedRows(): void
     {
-        $this->stubBackendRecords([['identifier' => 'api/token']]);
+        $this->stubBackendRecords([['identifier' => self::SECRET_IDENTIFIER]]);
 
         $this->hookWith($this->recordPool())->processCmdmap_preProcess(
             'undelete',
@@ -968,7 +980,7 @@ final class SecretTcaHookTest extends TestCase
     #[Test]
     public function cmdmapPreProcessRefusesWithoutADataHandler(): void
     {
-        $this->stubBackendRecords([['identifier' => 'api/token']]);
+        $this->stubBackendRecords([['identifier' => self::SECRET_IDENTIFIER]]);
         $this->auditService->expects($this->once())->method('log');
 
         $hook = $this->hookWith($this->recordPool());
@@ -996,7 +1008,7 @@ final class SecretTcaHookTest extends TestCase
     #[Test]
     public function cmdmapCancelsOnlyTheCommandItRefused(): void
     {
-        $this->stubBackendRecords([['identifier' => 'api/token']]);
+        $this->stubBackendRecords([['identifier' => self::SECRET_IDENTIFIER]]);
 
         $hook        = $this->hookWith($this->recordPool());
         $dataHandler = $this->createMock(DataHandler::class);
@@ -1248,7 +1260,7 @@ final class SecretTcaHookTest extends TestCase
         $pool         = $this->poolWith([
             self::READ_GROUPS_MM => $this->recordingConnection(
                 $failingCalls,
-                writeFailure: new RuntimeException('delete refused'),
+                writeFailure: new RuntimeException(self::DELETE_FAILURE_MESSAGE),
             ),
             self::WRITE_GROUPS_MM => $this->recordingConnection($healthyCalls),
         ]);
@@ -1328,7 +1340,7 @@ final class SecretTcaHookTest extends TestCase
     #[Test]
     public function metadataAuditFailureReportsTheChangeAsRevertedWhenRowAndRelationsAreRestored(): void
     {
-        $this->auditService->method('log')->willThrowException(new RuntimeException('audit sink down'));
+        $this->auditService->method('log')->willThrowException(new RuntimeException(self::AUDIT_FAILURE_MESSAGE));
 
         $calls      = [];
         $connection = $this->recordingConnection($calls);
@@ -1340,7 +1352,7 @@ final class SecretTcaHookTest extends TestCase
 
         $messages = [];
         $this->invokePrivate($this->hookWith($pool), 'auditMetadataUpdateOrCompensate', [
-            'api/token',
+            self::SECRET_IDENTIFIER,
             5,
             ['allowed_groups', 'write_groups'],
             ['allowed_groups' => 1, 'write_groups' => 0],
@@ -1352,21 +1364,21 @@ final class SecretTcaHookTest extends TestCase
         ]);
 
         self::assertCount(1, $messages);
-        self::assertStringContainsString('audit sink down', $messages[0]);
+        self::assertStringContainsString(self::AUDIT_FAILURE_MESSAGE, $messages[0]);
         self::assertStringContainsString('was reverted (no mutation may persist without an audit entry).', $messages[0]);
     }
 
     #[Test]
     public function metadataAuditFailureIsNotRevertibleWhenAChangedAclTierIsMissingFromTheSnapshot(): void
     {
-        $this->auditService->method('log')->willThrowException(new RuntimeException('audit sink down'));
+        $this->auditService->method('log')->willThrowException(new RuntimeException(self::AUDIT_FAILURE_MESSAGE));
 
         $calls = [];
         $pool  = $this->poolWith([self::TABLE => $this->recordingConnection($calls)]);
 
         $messages = [];
         $this->invokePrivate($this->hookWith($pool), 'auditMetadataUpdateOrCompensate', [
-            'api/token',
+            self::SECRET_IDENTIFIER,
             5,
             ['allowed_groups'],
             ['allowed_groups' => 1],
@@ -1388,7 +1400,7 @@ final class SecretTcaHookTest extends TestCase
     #[Test]
     public function metadataAuditFailureIsNotRevertibleWhenARelationTierCannotBeRestored(): void
     {
-        $this->auditService->method('log')->willThrowException(new RuntimeException('audit sink down'));
+        $this->auditService->method('log')->willThrowException(new RuntimeException(self::AUDIT_FAILURE_MESSAGE));
 
         $rowCalls = [];
         $pool     = $this->poolWith([
@@ -1401,7 +1413,7 @@ final class SecretTcaHookTest extends TestCase
 
         $messages = [];
         $this->invokePrivate($this->hookWith($pool), 'auditMetadataUpdateOrCompensate', [
-            'api/token',
+            self::SECRET_IDENTIFIER,
             5,
             ['allowed_groups'],
             ['allowed_groups' => 1],
@@ -1439,7 +1451,7 @@ final class SecretTcaHookTest extends TestCase
     {
         $calls = [];
         $hook  = $this->hookWith($this->poolWith([
-            self::READ_GROUPS_MM  => $this->recordingConnection($calls, writeFailure: new RuntimeException('delete refused')),
+            self::READ_GROUPS_MM  => $this->recordingConnection($calls, writeFailure: new RuntimeException(self::DELETE_FAILURE_MESSAGE)),
             self::WRITE_GROUPS_MM => $this->recordingConnection($calls),
         ]));
         $this->queueRevertedCreation($hook, 5);
@@ -1460,7 +1472,7 @@ final class SecretTcaHookTest extends TestCase
     #[Test]
     public function creationAuditFailureRevertsTheRowAndQueuesItsRelationsForPurging(): void
     {
-        $this->auditService->method('log')->willThrowException(new RuntimeException('audit sink down'));
+        $this->auditService->method('log')->willThrowException(new RuntimeException(self::AUDIT_FAILURE_MESSAGE));
 
         $calls      = [];
         $connection = $this->recordingConnection($calls);
@@ -1472,9 +1484,9 @@ final class SecretTcaHookTest extends TestCase
 
         $messages = [];
         $this->invokePrivate($hook, 'auditRecordCreationOrCompensate', [
-            'api/token',
+            self::SECRET_IDENTIFIER,
             5,
-            ['identifier' => 'api/token'],
+            ['identifier' => self::SECRET_IDENTIFIER],
             $this->capturingDataHandler($messages),
         ]);
 
@@ -1498,19 +1510,19 @@ final class SecretTcaHookTest extends TestCase
     #[Test]
     public function creationAuditFailureQueuesNoPurgeWhenTheRowSurvives(): void
     {
-        $this->auditService->method('log')->willThrowException(new RuntimeException('audit sink down'));
+        $this->auditService->method('log')->willThrowException(new RuntimeException(self::AUDIT_FAILURE_MESSAGE));
 
         $calls = [];
         $pool  = $this->poolWith([
-            self::TABLE => $this->recordingConnection($calls, writeFailure: new RuntimeException('delete refused')),
+            self::TABLE => $this->recordingConnection($calls, writeFailure: new RuntimeException(self::DELETE_FAILURE_MESSAGE)),
         ]);
         $hook = $this->hookWith($pool);
 
         $messages = [];
         $this->invokePrivate($hook, 'auditRecordCreationOrCompensate', [
-            'api/token',
+            self::SECRET_IDENTIFIER,
             5,
-            ['identifier' => 'api/token'],
+            ['identifier' => self::SECRET_IDENTIFIER],
             $this->capturingDataHandler($messages),
         ]);
 
@@ -1664,10 +1676,10 @@ final class SecretTcaHookTest extends TestCase
         // The FormEngine submits a datetime as ISO-8601 while the row holds a
         // Unix timestamp; DataHandler only converts in checkValue(), i.e.
         // after this hook.
-        yield 'expires_at as ISO-8601' => ['expires_at', '2030-01-01T00:00:00+00:00', strtotime('2030-01-01T00:00:00+00:00')];
+        yield 'expires_at as ISO-8601' => ['expires_at', self::FUTURE_EXPIRY, strtotime(self::FUTURE_EXPIRY)];
         yield 'expires_at unset both sides' => ['expires_at', '', 0];
         yield 'context' => ['context', 'production', 'production'];
-        yield 'metadata' => ['metadata', '{"source":"tca_field"}', '{"source":"tca_field"}'];
+        yield 'metadata' => ['metadata', self::TCA_FIELD_METADATA, self::TCA_FIELD_METADATA];
         yield 'frontend_accessible' => ['frontend_accessible', '1', 1];
         yield 'hidden' => ['hidden', '0', 0];
     }
@@ -1713,10 +1725,10 @@ final class SecretTcaHookTest extends TestCase
     {
         // Backdating denies the secret to every consumer via
         // Secret::isExpired(); zeroing revives a retired one.
-        yield 'expires_at backdated' => ['expires_at', '2000-01-01T00:00:00+00:00', strtotime('2030-01-01T00:00:00+00:00')];
-        yield 'expires_at cleared' => ['expires_at', '', strtotime('2030-01-01T00:00:00+00:00')];
+        yield 'expires_at backdated' => ['expires_at', '2000-01-01T00:00:00+00:00', strtotime(self::FUTURE_EXPIRY)];
+        yield 'expires_at cleared' => ['expires_at', '', strtotime(self::FUTURE_EXPIRY)];
         // The OrphanCleanupTask deletion vector.
-        yield 'metadata retargeted' => ['metadata', '{"source":"tca_field","table":"tt_content","uid":2147483647}', '{"source":"tca_field"}'];
+        yield 'metadata retargeted' => ['metadata', '{"source":"tca_field","table":"tt_content","uid":2147483647}', self::TCA_FIELD_METADATA];
         yield 'context re-bucketed' => ['context', 'staging', 'production'];
         yield 'frontend_accessible enabled' => ['frontend_accessible', '1', 0];
         yield 'hidden enabled' => ['hidden', '1', 0];
@@ -1890,12 +1902,12 @@ final class SecretTcaHookTest extends TestCase
     #[Test]
     public function afterDatabaseOperationsAuditsAMetadataOnlyChange(): void
     {
-        $this->stubBackendRecords([['identifier' => 'api/token', 'owner_uid' => 1, 'allowed_groups' => 1, 'scope_pid' => 0]]);
+        $this->stubBackendRecords([['identifier' => self::SECRET_IDENTIFIER, 'owner_uid' => 1, 'allowed_groups' => 1, 'scope_pid' => 0]]);
 
         $this->auditService
             ->expects(self::once())
             ->method('log')
-            ->with('api/token', 'metadata_update', true, null, 'FormEngine edit: allowed_groups, frontend_accessible');
+            ->with(self::SECRET_IDENTIFIER, 'metadata_update', true, null, 'FormEngine edit: allowed_groups, frontend_accessible');
 
         $this->hookWith($this->recordPool())->processDatamap_afterDatabaseOperations(
             'update',
@@ -1909,7 +1921,7 @@ final class SecretTcaHookTest extends TestCase
     #[Test]
     public function afterDatabaseOperationsSkipsTheAuditWhenNoColumnWasSubmitted(): void
     {
-        $this->stubBackendRecords([['identifier' => 'api/token']]);
+        $this->stubBackendRecords([['identifier' => self::SECRET_IDENTIFIER]]);
 
         $this->auditService->expects(self::never())->method('log');
 
@@ -1941,7 +1953,7 @@ final class SecretTcaHookTest extends TestCase
     #[Test]
     public function recordReadsSelectTheRequestedColumnsOfOneLiveRecord(): void
     {
-        $this->stubBackendRecords([['identifier' => 'api/token']]);
+        $this->stubBackendRecords([['identifier' => self::SECRET_IDENTIFIER]]);
 
         $this->hookWith($this->recordPool())->processDatamap_afterDatabaseOperations(
             'update',
@@ -1971,9 +1983,9 @@ final class SecretTcaHookTest extends TestCase
         $this->stubResolvableSecret();
         $this->stubBackendRecords([
             ['allowed_groups' => 1],
-            ['identifier' => 'api/token', 'owner_uid' => 1, 'allowed_groups' => 2, 'scope_pid' => 0],
+            ['identifier' => self::SECRET_IDENTIFIER, 'owner_uid' => 1, 'allowed_groups' => 2, 'scope_pid' => 0],
         ]);
-        $this->auditService->method('log')->willThrowException(new RuntimeException('audit sink down'));
+        $this->auditService->method('log')->willThrowException(new RuntimeException(self::AUDIT_FAILURE_MESSAGE));
 
         $writes     = [];
         $reads      = [];
@@ -2281,7 +2293,7 @@ final class SecretTcaHookTest extends TestCase
      * lookup is also what the cmdmap tests stub for their own purposes, and a
      * blanket setUp() stub would shadow theirs.
      */
-    private function stubResolvableSecret(string $identifier = 'api/token', int $uid = 5): void
+    private function stubResolvableSecret(string $identifier = self::SECRET_IDENTIFIER, int $uid = 5): void
     {
         $this->secretRepository->method('findByUidIncludingDisabled')->willReturn(
             SecretFixtureBuilder::create($identifier)->withUid($uid)->buildSecret(),

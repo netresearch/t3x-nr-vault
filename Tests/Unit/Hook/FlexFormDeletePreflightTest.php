@@ -53,6 +53,8 @@ final class FlexFormDeletePreflightTest extends TestCase
 
     private const THIRD = '01234567-89ab-7cde-8f01-23456789abce';
 
+    private const ALREADY_DELETED_HINT = 'may already have been deleted';
+
     protected TcaSchemaFactory&MockObject $tcaSchemaFactory;
 
     private ConnectionPool&MockObject $connectionPool;
@@ -228,12 +230,12 @@ final class FlexFormDeletePreflightTest extends TestCase
         );
         if ($stage === 'delete') {
             self::assertStringContainsString(
-                'may already have been deleted',
+                self::ALREADY_DELETED_HINT,
                 $messages[0],
             );
         } else {
             self::assertStringNotContainsString(
-                'may already have been deleted',
+                self::ALREADY_DELETED_HINT,
                 $messages[0],
             );
         }
@@ -297,7 +299,7 @@ final class FlexFormDeletePreflightTest extends TestCase
         self::assertSame([self::SECOND], $remaining);
         self::assertCount(1, $messages);
         self::assertStringContainsString(
-            'may already have been deleted',
+            self::ALREADY_DELETED_HINT,
             $messages[0],
         );
         self::assertStringNotContainsString('synthetic observer', $messages[0]);

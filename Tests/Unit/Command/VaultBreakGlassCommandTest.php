@@ -29,6 +29,8 @@ use Symfony\Component\Console\Tester\CommandTester;
 #[AllowMockObjectsWithoutExpectations]
 final class VaultBreakGlassCommandTest extends TestCase
 {
+    private const ACTIVATION_REASON = 'INC-4711 rotate leaked key';
+
     private BreakGlassServiceInterface&MockObject $breakGlassService;
 
     private ExtensionConfigurationInterface&MockObject $configuration;
@@ -98,12 +100,12 @@ final class VaultBreakGlassCommandTest extends TestCase
         $this->breakGlassService
             ->expects(self::once())
             ->method('activate')
-            ->with('INC-4711 rotate leaked key', 30)
+            ->with(self::ACTIVATION_REASON, 30)
             ->willReturn($this->session());
 
         $exitCode = $this->commandTester->execute([
             '--activate' => true,
-            '--reason'   => 'INC-4711 rotate leaked key',
+            '--reason'   => self::ACTIVATION_REASON,
             '--minutes'  => '30',
         ]);
 
@@ -224,7 +226,7 @@ final class VaultBreakGlassCommandTest extends TestCase
         return new BreakGlassSession(
             activatedByUid: 7,
             activatedByUsername: 'alice',
-            reason: 'INC-4711 rotate leaked key',
+            reason: self::ACTIVATION_REASON,
             activatedAt: new DateTimeImmutable(),
             expiresAt: (new DateTimeImmutable())->setTimestamp(time() + 900),
         );
