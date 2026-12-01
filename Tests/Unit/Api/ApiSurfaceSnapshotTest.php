@@ -312,7 +312,7 @@ final class ApiSurfaceSnapshotTest extends TestCase
         }
 
         preg_match_all(
-            '/^use\s+([A-Za-z0-9_\\\\]+)(?:\s+as\s+([A-Za-z0-9_]+))?\s*;/m',
+            '/^use\s+([\w\\\\]+)(?:\s+as\s+(\w+))?\s*;/m',
             $source,
             $matches,
             PREG_SET_ORDER,

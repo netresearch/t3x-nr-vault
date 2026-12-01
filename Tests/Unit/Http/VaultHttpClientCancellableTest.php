@@ -2003,11 +2003,6 @@ final class VaultHttpClientCancellableTest extends TestCase
                     string $identifier,
                     string $action,
                     bool $success,
-                    ?string $error = null,
-                    ?string $reason = null,
-                    ?string $hashBefore = null,
-                    ?string $hashAfter = null,
-                    ?AuditContextInterface $context = null,
                 ) use (&$actions): void {
                     $actions[] = [$action, $success];
                 },
@@ -2036,10 +2031,6 @@ final class VaultHttpClientCancellableTest extends TestCase
                     string $action,
                     bool $success,
                     ?string $error = null,
-                    ?string $reason = null,
-                    ?string $hashBefore = null,
-                    ?string $hashAfter = null,
-                    ?AuditContextInterface $context = null,
                 ) use (&$rows): void {
                     $rows[] = [$action, $success, $error];
                 },
