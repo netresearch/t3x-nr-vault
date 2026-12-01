@@ -715,6 +715,65 @@ final class VaultAuditCommandTest extends TestCase
         yield 'csv' => ['writeCsvExport'];
     }
 
+    /**
+     * fputcsv() reports a failed write as false; the CSV writer turns that
+     * into the VaultException with the code of the line that failed. The
+     * stream accepts the "# key: value" metadata lines and then refuses the
+     * N-th CSV line: 1 is the header, 2 the first row.
+     */
+    #[Test]
+    #[DataProvider('csvLineFailureProvider')]
+    public function aRefusedCsvLineAbortsTheExportWithItsCode(int $failingCsvLine, int $expectedCode): void
+    {
+        $entry = AuditChainExporter::exportRow([
+            'uid'               => 1,
+            'crdate'            => 1704067200,
+            'secret_identifier' => 'exported',
+            'action'            => 'read',
+            'success'           => 1,
+            'actor_uid'         => 1,
+            'actor_username'    => 'admin',
+            'actor_type'        => 'be_user',
+            'ip_address'        => self::IP_ADDRESS,
+            'entry_hash'        => 'exporthash',
+            'previous_hash'     => '',
+            'context'           => '{}',
+        ]);
+        $export = new AuditChainExport(1, 1, 1, 1, 1, null, null, [$entry]);
+
+        CsvLineRefusingStream::$failingCsvLine = $failingCsvLine;
+        CsvLineRefusingStream::$csvLines       = 0;
+        stream_wrapper_register(CsvLineRefusingStream::SCHEME, CsvLineRefusingStream::class);
+
+        try {
+            $handle = fopen(CsvLineRefusingStream::SCHEME . '://export.csv', 'wb');
+            self::assertIsResource($handle);
+
+            try {
+                (new ReflectionMethod(VaultAuditCommand::class, 'writeCsvExport'))->invoke($this->createCommand(), $handle, $export);
+                self::fail('A refused CSV line must abort the export.');
+            } catch (VaultException $exception) {
+                self::assertSame('could not write to the export file', $exception->getMessage());
+                self::assertSame($expectedCode, $exception->getCode());
+            } finally {
+                fclose($handle);
+            }
+        } finally {
+            stream_wrapper_unregister(CsvLineRefusingStream::SCHEME);
+        }
+
+        self::assertSame($failingCsvLine, CsvLineRefusingStream::$csvLines, 'the writer must stop at the refused line');
+    }
+
+    /**
+     * @return iterable<string, array{int, int}>
+     */
+    public static function csvLineFailureProvider(): iterable
+    {
+        yield 'header line' => [1, 7587470477];
+        yield 'first row' => [2, 8923280063];
+    }
+
     #[Test]
     public function appliesLimit(): void
     {
@@ -1236,5 +1295,44 @@ final class VaultAuditCommandTest extends TestCase
         fclose($handle);
 
         return $rows;
+    }
+}
+
+/**
+ * A write-only stream that accepts "# key: value" metadata lines and refuses
+ * (returns false from stream_write()) the N-th CSV line after them.
+ *
+ * @internal test helper
+ */
+final class CsvLineRefusingStream
+{
+    public const SCHEME = 'nrvaultcsvrefuse';
+
+    public static int $failingCsvLine = 1;
+
+    public static int $csvLines = 0;
+
+    /** @var resource|null set by PHP when the wrapper is used */
+    public $context;
+
+    public function stream_open(): bool
+    {
+        return true;
+    }
+
+    public function stream_write(string $data): false|int
+    {
+        if (str_starts_with($data, '# ')) {
+            return strlen($data);
+        }
+
+        ++self::$csvLines;
+
+        return self::$csvLines === self::$failingCsvLine ? false : strlen($data);
+    }
+
+    public function stream_close(): void
+    {
+        // Nothing to release: the stream holds no resource.
     }
 }
