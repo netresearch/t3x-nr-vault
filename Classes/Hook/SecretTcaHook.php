@@ -1387,7 +1387,11 @@ final class SecretTcaHook
         array $fieldArray,
         DataHandler $dataHandler,
     ): bool {
-        $submitted = is_string($fieldArray['identifier'] ?? null) ? str_starts_with(trim($fieldArray['identifier']), 'site:') ? $fieldArray['identifier'] : trim($fieldArray['identifier']) : '';
+        $submitted = '';
+        if (is_string($fieldArray['identifier'] ?? null)) {
+            $identifier = $fieldArray['identifier'];
+            $submitted  = str_starts_with(trim($identifier), 'site:') ? $identifier : trim($identifier);
+        }
 
         try {
             IdentifierValidator::validateForStorage($submitted);

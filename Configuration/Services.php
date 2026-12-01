@@ -9,13 +9,12 @@ declare(strict_types=1);
 
 use Netresearch\NrVault\Upgrades\AuditHmacMigrationWizard;
 use Netresearch\NrVault\Upgrades\AuditHmacMigrationWizardV13;
-use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
 use TYPO3\CMS\Core\Upgrades\UpgradeWizardInterface as CoreUpgradeWizardInterface;
 use TYPO3\CMS\Dashboard\Widgets\WidgetInterface;
 use TYPO3\CMS\Install\Updates\UpgradeWizardInterface as InstallUpgradeWizardInterface;
 
-return static function (ContainerConfigurator $containerConfigurator, ContainerBuilder $containerBuilder): void {
+return static function (ContainerConfigurator $containerConfigurator): void {
     // The upgrade API moved from EXT:install (TYPO3 13) to EXT:core
     // (TYPO3 14), and neither major keeps the other's name. Register the
     // wizard shell for the running core; autoconfigure turns its
