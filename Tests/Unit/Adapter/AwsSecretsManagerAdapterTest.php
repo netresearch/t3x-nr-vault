@@ -247,7 +247,7 @@ final class AwsSecretsManagerAdapterTest extends TestCase
             $adapter->store($this->envelopeSecret('api_key', 'newer')->withUid(1));
             self::fail('The row failure must propagate.');
         } catch (RuntimeException) {
-            // Expected: the call above must throw; self::fail() reports a silent success.
+            // Expected: the call above throws; if it does not, self::fail() fails the test.
         }
 
         self::assertArrayHasKey('api_key', $this->aws);
@@ -359,7 +359,7 @@ final class AwsSecretsManagerAdapterTest extends TestCase
             $this->adapter()->store($this->envelopeSecret('api_key'));
             self::fail('The row failure must propagate.');
         } catch (RuntimeException) {
-            // Expected: the call above must throw; self::fail() reports a silent success.
+            // Expected: the call above throws; if it does not, self::fail() fails the test.
         }
 
         self::assertArrayHasKey('api_key', $this->aws, 'a row refers to the object now');
@@ -378,7 +378,7 @@ final class AwsSecretsManagerAdapterTest extends TestCase
             $adapter->delete('api_key');
             self::fail('The row failure must propagate.');
         } catch (RuntimeException) {
-            // Expected: the call above must throw; self::fail() reports a silent success.
+            // Expected: the call above throws; if it does not, self::fail() fails the test.
         }
 
         self::assertSame($before, $this->aws['api_key']);
@@ -460,7 +460,7 @@ final class AwsSecretsManagerAdapterTest extends TestCase
             $adapter->store(new Secret(identifier: 'api_key', uid: 1));
             self::fail('The row failure must propagate.');
         } catch (RuntimeException) {
-            // Expected: the call above must throw; self::fail() reports a silent success.
+            // Expected: the call above throws; if it does not, self::fail() fails the test.
         }
 
         self::assertSame($before, $this->aws['api_key']);
@@ -996,7 +996,7 @@ final class AwsSecretsManagerAdapterTest extends TestCase
             $adapter->store($this->envelopeSecret('api_key', 'newer')->withUid(1));
             self::fail('The row failure must propagate.');
         } catch (RuntimeException) {
-            // Expected: the call above must throw; self::fail() reports a silent success.
+            // Expected: the call above throws; if it does not, self::fail() fails the test.
         }
 
         self::assertCount(1, $this->warnings);
@@ -1016,7 +1016,7 @@ final class AwsSecretsManagerAdapterTest extends TestCase
             $adapter->store($this->envelopeSecret('api_key', 'newer')->withUid(1));
             self::fail('The row failure must propagate.');
         } catch (RuntimeException) {
-            // Expected: the call above must throw; self::fail() reports a silent success.
+            // Expected: the call above throws; if it does not, self::fail() fails the test.
         }
 
         self::assertSame(['identifier' => 'api_key', 'format' => 1, 'winner' => true], $this->awsRead('api_key'));
@@ -1032,7 +1032,7 @@ final class AwsSecretsManagerAdapterTest extends TestCase
             $this->adapter()->store($this->envelopeSecret('api_key'));
             self::fail('The row failure must propagate.');
         } catch (RuntimeException) {
-            // Expected: the call above must throw; self::fail() reports a silent success.
+            // Expected: the call above throws; if it does not, self::fail() fails the test.
         }
 
         self::assertSame(['identifier' => 'api_key', 'format' => 1, 'winner' => true], $this->awsRead('api_key'));
@@ -1053,7 +1053,7 @@ final class AwsSecretsManagerAdapterTest extends TestCase
             $adapter->store($this->envelopeSecret('api_key', 'adopted'));
             self::fail('The row failure must propagate.');
         } catch (RuntimeException) {
-            // Expected: the call above must throw; self::fail() reports a silent success.
+            // Expected: the call above throws; if it does not, self::fail() fails the test.
         }
 
         self::assertEquals($orphan, $this->aws['api_key'], 'the adopted secret is put back');
@@ -1118,7 +1118,7 @@ final class AwsSecretsManagerAdapterTest extends TestCase
             $this->adapter()->store($this->envelopeSecret('api_key'));
             self::fail('The row failure must propagate.');
         } catch (RuntimeException) {
-            // Expected: the call above must throw; self::fail() reports a silent success.
+            // Expected: the call above throws; if it does not, self::fail() fails the test.
         }
 
         self::assertContains('create:api_key', $this->awsCalls);
