@@ -37,6 +37,8 @@ final class FileMasterKeyProviderTest extends TestCase
 
     private const INVALID_KEY_LENGTH_MESSAGE = 'Invalid master key length';
 
+    private const NOT_THROWN_MESSAGE = 'Expected MasterKeyException was not thrown.';
+
     private vfsStreamDirectory $root;
 
     protected function setUp(): void
@@ -407,7 +409,7 @@ final class FileMasterKeyProviderTest extends TestCase
             $this->withoutPhpDiagnostics(
                 static fn (): null => $provider->storeMasterKey(sodium_crypto_secretbox_keygen()),
             );
-            self::fail('Expected MasterKeyException was not thrown.');
+            self::fail(self::NOT_THROWN_MESSAGE);
         } catch (MasterKeyException $e) {
             self::assertSame(
                 'Cannot store master key: Cannot create directory: ' . vfsStream::url('vault/readonly/nested'),
@@ -448,7 +450,7 @@ final class FileMasterKeyProviderTest extends TestCase
 
         try {
             $provider->getMasterKey();
-            self::fail('Expected MasterKeyException was not thrown.');
+            self::fail(self::NOT_THROWN_MESSAGE);
         } catch (MasterKeyException $e) {
             self::assertSame(
                 'Master key not found at: ' . vfsStream::url(self::NONEXISTENT_KEY_PATH),
@@ -471,7 +473,7 @@ final class FileMasterKeyProviderTest extends TestCase
 
         try {
             $provider->getMasterKey();
-            self::fail('Expected MasterKeyException was not thrown.');
+            self::fail(self::NOT_THROWN_MESSAGE);
         } catch (MasterKeyException $e) {
             self::assertSame(
                 'Master key not found at: ' . $keyPath . ' (not readable)',

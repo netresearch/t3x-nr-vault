@@ -32,6 +32,8 @@ final class SecureHttpClientFactoryTest extends TestCase
 
     private const PROXY_URL = 'http://proxy.example:8080';
 
+    private const LOWERCASE_PROXY_URL = 'http://lowercase-proxy.example.com:8080';
+
     protected bool $resetSingletonInstances = true;
 
     private SecureHttpClientFactory $factory;
@@ -647,7 +649,7 @@ final class SecureHttpClientFactoryTest extends TestCase
         $this->withProxyEnvironment(
             [
                 'HTTPS_PROXY' => 'http://https-proxy.example.com:8080',
-                'https_proxy' => 'http://lowercase-proxy.example.com:8080',
+                'https_proxy' => self::LOWERCASE_PROXY_URL,
                 'HTTP_PROXY'  => 'http://http-proxy.example.com:3128',
                 'NO_PROXY'    => 'localhost,127.0.0.1,.local',
             ],
@@ -699,7 +701,7 @@ final class SecureHttpClientFactoryTest extends TestCase
         $this->withProxyEnvironment(
             [
                 'HTTPS_PROXY' => null,
-                'https_proxy' => 'http://lowercase-proxy.example.com:8080',
+                'https_proxy' => self::LOWERCASE_PROXY_URL,
                 'HTTP_PROXY'  => null,
                 'http_proxy'  => null,
                 'NO_PROXY'    => null,
@@ -710,7 +712,7 @@ final class SecureHttpClientFactoryTest extends TestCase
 
                 self::assertSame(
                     [
-                        'https' => 'http://lowercase-proxy.example.com:8080',
+                        'https' => self::LOWERCASE_PROXY_URL,
                         'no'    => ['example.org'],
                     ],
                     $config['proxy'] ?? null,

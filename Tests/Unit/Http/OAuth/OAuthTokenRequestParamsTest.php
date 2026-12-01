@@ -24,6 +24,8 @@ use PHPUnit\Framework\Attributes\Test;
 #[CoversClass(OAuthTokenRequestParams::class)]
 final class OAuthTokenRequestParamsTest extends TestCase
 {
+    private const AUDIENCE = 'https://api.example.com';
+
     #[Test]
     public function requiredFieldsAreAlwaysPresentInTheBody(): void
     {
@@ -123,12 +125,12 @@ final class OAuthTokenRequestParamsTest extends TestCase
             $this->fakeCredential('client-secret'),
             null,
             null,
-            ['audience' => 'https://api.example.com', 'resource' => 'urn:example:api'],
+            ['audience' => self::AUDIENCE, 'resource' => 'urn:example:api'],
         );
 
         $decoded = $this->decode($params->toHttpQuery());
 
-        self::assertSame('https://api.example.com', $decoded['audience'] ?? null);
+        self::assertSame(self::AUDIENCE, $decoded['audience'] ?? null);
         self::assertSame('urn:example:api', $decoded['resource'] ?? null);
     }
 
@@ -212,14 +214,14 @@ final class OAuthTokenRequestParamsTest extends TestCase
             $this->fakeCredential('client-secret'),
             'read:secrets',
             null,
-            ['audience' => 'https://api.example.com'],
+            ['audience' => self::AUDIENCE],
         );
 
         $params->wipeCredentials();
 
         self::assertSame('client_credentials', $params->grantType);
         self::assertSame('read:secrets', $params->scope);
-        self::assertSame(['audience' => 'https://api.example.com'], $params->additionalParams);
+        self::assertSame(['audience' => self::AUDIENCE], $params->additionalParams);
     }
 
     /**

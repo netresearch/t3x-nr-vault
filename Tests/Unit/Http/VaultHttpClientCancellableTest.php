@@ -142,6 +142,14 @@ final class VaultHttpClientCancellableTest extends TestCase
     private const TRANSPORT_RESOLUTION_FAILED_MESSAGE
         = 'Cancellable transport could not be built; nothing was sent';
 
+    private const PREFLIGHT_REFUSAL_EXPECTED = 'Expected the pre-flight signal to refuse the send.';
+
+    private const SEND_REQUEST_REFUSAL_MESSAGE = 'sendRequest refused the option set';
+
+    private const CLIENT_ID_SECRET = 'oauth/cid';
+
+    private const CLIENT_SECRET_SECRET = 'oauth/csec';
+
     private VaultServiceInterface&MockObject $vaultService;
 
     private AuditLogServiceInterface&MockObject $auditLogService;
@@ -492,7 +500,7 @@ final class VaultHttpClientCancellableTest extends TestCase
 
         try {
             $client->sendCancellable(new Request('GET', self::API_URL), new AlreadyCancelledSignal());
-            self::fail('Expected the pre-flight signal to refuse the send.');
+            self::fail(self::PREFLIGHT_REFUSAL_EXPECTED);
         } catch (RequestCancelledException $e) {
             self::assertSame(1786579201, $e->getCode());
             self::assertSame(self::CANCELLED_BEFORE_SEND_MESSAGE, $e->getMessage());
@@ -549,7 +557,7 @@ final class VaultHttpClientCancellableTest extends TestCase
 
         try {
             $client->sendCancellable(new Request('GET', self::API_URL), new AlreadyCancelledSignal());
-            self::fail('Expected the pre-flight signal to refuse the send.');
+            self::fail(self::PREFLIGHT_REFUSAL_EXPECTED);
         } catch (RequestCancelledException) {
             // The refusal itself is asserted by the test above.
         }
@@ -706,7 +714,7 @@ final class VaultHttpClientCancellableTest extends TestCase
             $client
                 ->withAuthentication('api_key', SecretPlacement::Bearer)
                 ->sendCancellable(new Request('GET', self::API_URL), new AlreadyCancelledSignal());
-            self::fail('Expected the pre-flight signal to refuse the send.');
+            self::fail(self::PREFLIGHT_REFUSAL_EXPECTED);
         } catch (RequestCancelledException $e) {
             self::assertSame(1786579201, $e->getCode());
             self::assertSame(self::CANCELLED_BEFORE_SEND_MESSAGE, $e->getMessage());
@@ -733,7 +741,7 @@ final class VaultHttpClientCancellableTest extends TestCase
         $innerClient = $this->createMock(ClientInterface::class);
         $innerClient->expects(self::once())
             ->method('sendRequest')
-            ->willThrowException(new InvalidArgumentException('sendRequest refused the option set'));
+            ->willThrowException(new InvalidArgumentException(self::SEND_REQUEST_REFUSAL_MESSAGE));
 
         $auditedRows = [];
         $this->recordAuditRows($auditedRows);
@@ -751,7 +759,7 @@ final class VaultHttpClientCancellableTest extends TestCase
                 ->sendCancellable(new Request('GET', self::API_URL), new NeverCancelledSignal());
             self::fail('Expected the blocking send to throw.');
         } catch (InvalidArgumentException $e) {
-            self::assertSame('sendRequest refused the option set', $e->getMessage());
+            self::assertSame(self::SEND_REQUEST_REFUSAL_MESSAGE, $e->getMessage());
         }
 
         self::assertCount(1, $auditedRows, 'A post-injection throw must still leave exactly one row.');
@@ -759,7 +767,7 @@ final class VaultHttpClientCancellableTest extends TestCase
         self::assertFalse($auditedRows[0][1]);
         self::assertSame(
             'Blocking send aborted by an unexpected error after the credential was injected: '
-            . 'sendRequest refused the option set',
+            . self::SEND_REQUEST_REFUSAL_MESSAGE,
             (string) $auditedRows[0][2],
             'The fixed literal identifies the situation; the original message says what threw.',
         );
@@ -1451,9 +1459,9 @@ final class VaultHttpClientCancellableTest extends TestCase
             ->expects(self::exactly(2))
             ->method('retrieve')
             ->willReturnCallback(static fn (string $id): ?string => match ($id) {
-                'oauth/cid'  => 'client-id-value',
-                'oauth/csec' => 'client-secret-value',
-                default      => null,
+                self::CLIENT_ID_SECRET     => 'client-id-value',
+                self::CLIENT_SECRET_SECRET => 'client-secret-value',
+                default                    => null,
             });
 
         // The manager's own cancellable transport: the token POST settles with
@@ -1515,8 +1523,8 @@ final class VaultHttpClientCancellableTest extends TestCase
             auditLogService: $this->auditLogService,
             oauthConfig: OAuthConfig::clientCredentials(
                 tokenEndpoint: 'https://' . self::TOKEN_HOST . '/token',
-                clientIdSecret: 'oauth/cid',
-                clientSecretSecret: 'oauth/csec',
+                clientIdSecret: self::CLIENT_ID_SECRET,
+                clientSecretSecret: self::CLIENT_SECRET_SECRET,
             ),
             oauthManager: $manager,
             secureHttpClientFactory: $this->clientFactory,
@@ -1547,9 +1555,9 @@ final class VaultHttpClientCancellableTest extends TestCase
             ->expects(self::exactly(2))
             ->method('retrieve')
             ->willReturnCallback(static fn (string $id): ?string => match ($id) {
-                'oauth/cid'  => 'client-id-value',
-                'oauth/csec' => 'client-secret-value',
-                default      => null,
+                self::CLIENT_ID_SECRET     => 'client-id-value',
+                self::CLIENT_SECRET_SECRET => 'client-secret-value',
+                default                    => null,
             });
 
         $tokenTransfer  = new StubbedTransfer();
@@ -1589,8 +1597,8 @@ final class VaultHttpClientCancellableTest extends TestCase
             innerClient: $callerSuppliedClient,
             oauthConfig: OAuthConfig::clientCredentials(
                 tokenEndpoint: 'https://' . self::TOKEN_HOST . '/token',
-                clientIdSecret: 'oauth/cid',
-                clientSecretSecret: 'oauth/csec',
+                clientIdSecret: self::CLIENT_ID_SECRET,
+                clientSecretSecret: self::CLIENT_SECRET_SECRET,
             ),
             oauthManager: $manager,
             secureHttpClientFactory: $this->clientFactory,
@@ -2278,12 +2286,14 @@ final class StubbedTransfer
  */
 final class ThrowingOnSendClient implements GuzzleClientInterface
 {
+    private const REFUSAL_MESSAGE = 'sendAsync refused the option set';
+
     /**
      * @param array<array-key, mixed> $options
      */
     public function send(RequestInterface $request, array $options = []): ResponseInterface
     {
-        throw new InvalidArgumentException('sendAsync refused the option set', 1786579302);
+        throw new InvalidArgumentException(self::REFUSAL_MESSAGE, 1786579302);
     }
 
     /**
@@ -2291,7 +2301,7 @@ final class ThrowingOnSendClient implements GuzzleClientInterface
      */
     public function sendAsync(RequestInterface $request, array $options = []): PromiseInterface
     {
-        throw new InvalidArgumentException('sendAsync refused the option set', 1786579302);
+        throw new InvalidArgumentException(self::REFUSAL_MESSAGE, 1786579302);
     }
 
     /**
@@ -2300,7 +2310,7 @@ final class ThrowingOnSendClient implements GuzzleClientInterface
      */
     public function request(string $method, $uri, array $options = []): ResponseInterface
     {
-        throw new InvalidArgumentException('sendAsync refused the option set', 1786579302);
+        throw new InvalidArgumentException(self::REFUSAL_MESSAGE, 1786579302);
     }
 
     /**
@@ -2309,7 +2319,7 @@ final class ThrowingOnSendClient implements GuzzleClientInterface
      */
     public function requestAsync(string $method, $uri, array $options = []): PromiseInterface
     {
-        throw new InvalidArgumentException('sendAsync refused the option set', 1786579302);
+        throw new InvalidArgumentException(self::REFUSAL_MESSAGE, 1786579302);
     }
 
     public function getConfig(?string $option = null): mixed

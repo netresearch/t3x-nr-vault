@@ -48,6 +48,12 @@ final class AwsClientFactoryTest extends TestCase
         'AWS_CONFIG_FILE',
     ];
 
+    private const ACCESS_KEY_ID_ASSIGNMENT_PREFIX = 'NR_VAULT_AWS_ACCESS_KEY_ID=';
+
+    private const SECRET_ACCESS_KEY_ASSIGNMENT = 'NR_VAULT_AWS_SECRET_ACCESS_KEY=environment-secret-value';
+
+    private const CREDENTIAL_SCOPE_PREFIX = 'Credential=';
+
     /** @var list<RequestInterface> */
     private array $requests = [];
 
@@ -104,24 +110,24 @@ final class AwsClientFactoryTest extends TestCase
     #[Test]
     public function readsTheCredentialsFromTheNamedEnvironmentVariablesAndSignsWithThem(): void
     {
-        putenv('NR_VAULT_AWS_ACCESS_KEY_ID=' . self::akia('ENVIRONMENTKEY001'));
-        putenv('NR_VAULT_AWS_SECRET_ACCESS_KEY=environment-secret-value');
+        putenv(self::ACCESS_KEY_ID_ASSIGNMENT_PREFIX . self::akia('ENVIRONMENTKEY001'));
+        putenv(self::SECRET_ACCESS_KEY_ASSIGNMENT);
 
         $this->send($this->factory());
 
-        self::assertStringContainsString('Credential=' . self::akia('ENVIRONMENTKEY001') . '/', $this->requests[0]->getHeaderLine('Authorization'));
+        self::assertStringContainsString(self::CREDENTIAL_SCOPE_PREFIX . self::akia('ENVIRONMENTKEY001') . '/', $this->requests[0]->getHeaderLine('Authorization'));
         self::assertSame('', $this->requests[0]->getHeaderLine('X-Amz-Security-Token'));
     }
 
     #[Test]
     public function theEnvironmentWinsOverTheStoredAccessKeyId(): void
     {
-        putenv('NR_VAULT_AWS_ACCESS_KEY_ID=' . self::akia('ENVIRONMENTKEY001'));
-        putenv('NR_VAULT_AWS_SECRET_ACCESS_KEY=environment-secret-value');
+        putenv(self::ACCESS_KEY_ID_ASSIGNMENT_PREFIX . self::akia('ENVIRONMENTKEY001'));
+        putenv(self::SECRET_ACCESS_KEY_ASSIGNMENT);
 
         $this->send($this->factory(new AwsSecretsConfig(region: 'eu-central-1', accessKeyId: self::akia('STOREDKEY0000001'))));
 
-        self::assertStringContainsString('Credential=' . self::akia('ENVIRONMENTKEY001') . '/', $this->requests[0]->getHeaderLine('Authorization'));
+        self::assertStringContainsString(self::CREDENTIAL_SCOPE_PREFIX . self::akia('ENVIRONMENTKEY001') . '/', $this->requests[0]->getHeaderLine('Authorization'));
     }
 
     #[Test]
@@ -129,9 +135,9 @@ final class AwsClientFactoryTest extends TestCase
     {
         $config = new AwsSecretsConfig(region: 'eu-central-1', accessKeyId: self::akia('STOREDKEY0000001'));
 
-        putenv('NR_VAULT_AWS_SECRET_ACCESS_KEY=environment-secret-value');
+        putenv(self::SECRET_ACCESS_KEY_ASSIGNMENT);
         $this->send($this->factory($config));
-        self::assertStringContainsString('Credential=' . self::akia('STOREDKEY0000001') . '/', $this->requests[0]->getHeaderLine('Authorization'));
+        self::assertStringContainsString(self::CREDENTIAL_SCOPE_PREFIX . self::akia('STOREDKEY0000001') . '/', $this->requests[0]->getHeaderLine('Authorization'));
 
         putenv('NR_VAULT_AWS_SECRET_ACCESS_KEY');
 
@@ -147,7 +153,7 @@ final class AwsClientFactoryTest extends TestCase
     #[Test]
     public function reportsAMissingAccessKeyIdByTheNameOfTheVariable(): void
     {
-        putenv('NR_VAULT_AWS_SECRET_ACCESS_KEY=environment-secret-value');
+        putenv(self::SECRET_ACCESS_KEY_ASSIGNMENT);
 
         try {
             $this->factory()->create($this->endpoint());
@@ -161,8 +167,8 @@ final class AwsClientFactoryTest extends TestCase
     #[Test]
     public function sendsTheSessionTokenOfTemporaryCredentials(): void
     {
-        putenv('NR_VAULT_AWS_ACCESS_KEY_ID=' . self::asia('TEMPORARYKEY0001'));
-        putenv('NR_VAULT_AWS_SECRET_ACCESS_KEY=environment-secret-value');
+        putenv(self::ACCESS_KEY_ID_ASSIGNMENT_PREFIX . self::asia('TEMPORARYKEY0001'));
+        putenv(self::SECRET_ACCESS_KEY_ASSIGNMENT);
         putenv('NR_VAULT_AWS_SESSION_TOKEN=session-token-value');
 
         $this->send($this->factory());
@@ -183,13 +189,13 @@ final class AwsClientFactoryTest extends TestCase
             putenv('MY_SECRET');
         }
 
-        self::assertStringContainsString('Credential=' . self::akia('CUSTOMNAMEKEY0001') . '/', $this->requests[0]->getHeaderLine('Authorization'));
+        self::assertStringContainsString(self::CREDENTIAL_SCOPE_PREFIX . self::akia('CUSTOMNAMEKEY0001') . '/', $this->requests[0]->getHeaderLine('Authorization'));
     }
 
     #[Test]
     public function ignoresTheAmbientAwsEnvironmentAndTheSharedFilesAndMakesNoMetadataCall(): void
     {
-        putenv('NR_VAULT_AWS_ACCESS_KEY_ID=' . self::akia('EXPLICITKEY000001'));
+        putenv(self::ACCESS_KEY_ID_ASSIGNMENT_PREFIX . self::akia('EXPLICITKEY000001'));
         putenv('NR_VAULT_AWS_SECRET_ACCESS_KEY=explicit-secret');
         // What the default provider chain would have used instead.
         putenv('AWS_ACCESS_KEY_ID=' . self::akia('AMBIENTKEY0000001'));
@@ -201,7 +207,7 @@ final class AwsClientFactoryTest extends TestCase
 
         self::assertCount(1, $this->requests, 'exactly the one request: no 169.254.169.254 call, no credential lookup');
         $request = $this->requests[0];
-        self::assertStringContainsString('Credential=' . self::akia('EXPLICITKEY000001') . '/', $request->getHeaderLine('Authorization'));
+        self::assertStringContainsString(self::CREDENTIAL_SCOPE_PREFIX . self::akia('EXPLICITKEY000001') . '/', $request->getHeaderLine('Authorization'));
         self::assertSame('', $request->getHeaderLine('X-Amz-Security-Token'));
         self::assertSame('secretsmanager.eu-central-1.amazonaws.com', $request->getUri()->getHost());
     }
@@ -287,7 +293,7 @@ final class AwsClientFactoryTest extends TestCase
 
     private function explicitCredentials(): void
     {
-        putenv('NR_VAULT_AWS_ACCESS_KEY_ID=' . self::akia('EXPLICITKEY000001'));
+        putenv(self::ACCESS_KEY_ID_ASSIGNMENT_PREFIX . self::akia('EXPLICITKEY000001'));
         putenv('NR_VAULT_AWS_SECRET_ACCESS_KEY=explicit-secret');
     }
 

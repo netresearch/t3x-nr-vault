@@ -32,6 +32,8 @@ final class HashiCorpAuthenticatorTest extends TestCase
 
     private const SECRET_ID_ENV = 'NR_VAULT_TEST_HC_SECRET_ID';
 
+    private const SECRET_ID_ASSIGNMENT = '=the-secret-id';
+
     protected function tearDown(): void
     {
         putenv(self::TOKEN_ENV);
@@ -72,7 +74,7 @@ final class HashiCorpAuthenticatorTest extends TestCase
     #[Test]
     public function appRoleLogsInWithRoleIdAndTheSecretIdFromTheEnvironment(): void
     {
-        putenv(self::SECRET_ID_ENV . '=the-secret-id');
+        putenv(self::SECRET_ID_ENV . self::SECRET_ID_ASSIGNMENT);
         $http = new RecordingHttpClient(RecordingHttpClient::json(200, [
             'auth' => ['client_token' => 'hvs.login-token', 'lease_duration' => 3600],
         ]));
@@ -99,7 +101,7 @@ final class HashiCorpAuthenticatorTest extends TestCase
     #[Test]
     public function appRoleRefusesToLogInWithoutARoleId(): void
     {
-        putenv(self::SECRET_ID_ENV . '=the-secret-id');
+        putenv(self::SECRET_ID_ENV . self::SECRET_ID_ASSIGNMENT);
 
         $this->expectException(HashiCorpException::class);
         $this->expectExceptionCode(1794400004);
@@ -153,7 +155,7 @@ final class HashiCorpAuthenticatorTest extends TestCase
     #[Test]
     public function aLoginTokenIsMemoisedWithinItsLease(): void
     {
-        putenv(self::SECRET_ID_ENV . '=the-secret-id');
+        putenv(self::SECRET_ID_ENV . self::SECRET_ID_ASSIGNMENT);
         $http = new RecordingHttpClient(RecordingHttpClient::json(200, [
             'auth' => ['client_token' => 'hvs.once', 'lease_duration' => 3600],
         ]));
@@ -169,7 +171,7 @@ final class HashiCorpAuthenticatorTest extends TestCase
     #[Test]
     public function aLoginTokenIsRefreshedAfterInvalidate(): void
     {
-        putenv(self::SECRET_ID_ENV . '=the-secret-id');
+        putenv(self::SECRET_ID_ENV . self::SECRET_ID_ASSIGNMENT);
         $http = new RecordingHttpClient(
             RecordingHttpClient::json(200, ['auth' => ['client_token' => 'hvs.first', 'lease_duration' => 3600]]),
             RecordingHttpClient::json(200, ['auth' => ['client_token' => 'hvs.second', 'lease_duration' => 3600]]),
@@ -185,7 +187,7 @@ final class HashiCorpAuthenticatorTest extends TestCase
     #[Test]
     public function aRejectedLoginNamesTheStatusAndNothingElse(): void
     {
-        putenv(self::SECRET_ID_ENV . '=the-secret-id');
+        putenv(self::SECRET_ID_ENV . self::SECRET_ID_ASSIGNMENT);
         $http = new RecordingHttpClient(RecordingHttpClient::json(400, ['errors' => ['invalid secret id the-secret-id']]));
 
         try {
@@ -201,7 +203,7 @@ final class HashiCorpAuthenticatorTest extends TestCase
     #[Test]
     public function aLoginResponseWithoutAClientTokenIsRefused(): void
     {
-        putenv(self::SECRET_ID_ENV . '=the-secret-id');
+        putenv(self::SECRET_ID_ENV . self::SECRET_ID_ASSIGNMENT);
         $http = new RecordingHttpClient(RecordingHttpClient::json(200, ['auth' => ['lease_duration' => 10]]));
 
         $this->expectException(HashiCorpException::class);
