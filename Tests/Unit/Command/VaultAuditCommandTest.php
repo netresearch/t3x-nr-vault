@@ -29,6 +29,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\MockObject\MockObject;
+use ReflectionMethod;
 use RuntimeException;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Tester\CommandTester;
@@ -650,6 +651,68 @@ final class VaultAuditCommandTest extends TestCase
         $content = file_get_contents($exportFile);
         self::assertJson($content);
         self::assertStringContainsString('exported', $content);
+    }
+
+    /**
+     * A failed write aborts the export with a VaultException, whichever
+     * format is written. /dev/full refuses every write with ENOSPC, which is
+     * the short write writeOrFail() guards against. The writers are private,
+     * and the command refuses stream-wrapper paths, so they are called
+     * directly.
+     */
+    #[Test]
+    #[DataProvider('exportWriterProvider')]
+    public function aFailedWriteAbortsTheExportWithAVaultException(string $writer): void
+    {
+        $entry = AuditChainExporter::exportRow([
+            'uid'               => 1,
+            'crdate'            => 1704067200,
+            'secret_identifier' => 'exported',
+            'action'            => 'read',
+            'success'           => 1,
+            'actor_uid'         => 1,
+            'actor_username'    => 'admin',
+            'actor_type'        => 'be_user',
+            'ip_address'        => self::IP_ADDRESS,
+            'entry_hash'        => 'exporthash',
+            'previous_hash'     => '',
+            'context'           => '{}',
+        ]);
+        $export = new AuditChainExport(1, 1, 1, 1, 1, null, null, [$entry]);
+
+        $handle = fopen('/dev/full', 'wb');
+        self::assertIsResource($handle, '/dev/full must be writable in the test environment');
+
+        // PHP reports the refused write as a notice before fwrite() returns.
+        $notices = [];
+        set_error_handler(static function (int $severity, string $message) use (&$notices): bool {
+            $notices[] = $message;
+
+            return true;
+        }, E_NOTICE);
+
+        try {
+            (new ReflectionMethod(VaultAuditCommand::class, $writer))->invoke($this->createCommand(), $handle, $export);
+            self::fail('A failed write must abort the export.');
+        } catch (VaultException $exception) {
+            self::assertSame('could not write to the export file', $exception->getMessage());
+            self::assertSame(7005647479, $exception->getCode());
+        } finally {
+            restore_error_handler();
+            fclose($handle);
+        }
+
+        self::assertCount(1, $notices);
+        self::assertStringContainsString('No space left on device', $notices[0]);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function exportWriterProvider(): iterable
+    {
+        yield 'json' => ['writeJsonExport'];
+        yield 'csv' => ['writeCsvExport'];
     }
 
     #[Test]

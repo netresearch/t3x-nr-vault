@@ -12,6 +12,7 @@ namespace Netresearch\NrVault\Hook;
 use Exception;
 use Netresearch\NrVault\Domain\Dto\SecretRecordLink;
 use Netresearch\NrVault\Exception\SecretNotFoundException;
+use Netresearch\NrVault\Exception\VaultException;
 use Netresearch\NrVault\Hook\Dto\FlexFormPendingSecret;
 use Netresearch\NrVault\Service\VaultServiceInterface;
 use Netresearch\NrVault\Utility\IdentifierValidator;
@@ -1645,7 +1646,7 @@ final class FlexFormVaultHook
             $schema,
         );
         if ($dataStructure === null) {
-            throw new RuntimeException(
+            throw new VaultException(
                 sprintf(
                     'The FlexForm data structure of %s.%s could not be resolved, so its vault secret positions cannot be located.',
                     $table,
@@ -1659,7 +1660,7 @@ final class FlexFormVaultHook
         // through the runtime cache, which a hook must not depend on.
         $flexData = GeneralUtility::xml2arrayProcess($xml);
         if (!is_array($flexData)) {
-            throw new RuntimeException(
+            throw new VaultException(
                 sprintf(
                     'The FlexForm value of %s.%s could not be parsed, so its vault secret positions cannot be located.',
                     $table,
