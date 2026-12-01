@@ -15,9 +15,11 @@ use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Psr\Http\Message\ServerRequestInterface;
+use Symfony\Component\Routing\Route as SymfonyRoute;
 use TYPO3\CMS\Backend\Module\ModuleData;
 use TYPO3\CMS\Backend\Module\ModuleInterface;
 use TYPO3\CMS\Backend\Module\ModuleProvider;
+use TYPO3\CMS\Backend\Routing\Route;
 use TYPO3\CMS\Backend\Routing\Router;
 use TYPO3\CMS\Core\Authentication\BackendUserAuthentication;
 use TYPO3\CMS\Core\Core\SystemEnvironmentBuilder;
@@ -125,7 +127,7 @@ final class SecretsControllerListFilterTest extends AbstractVaultFunctionalTestC
         return $response->getBody()->__toString();
     }
 
-    private function withModuleContext(ServerRequestInterface $request, mixed $route, ModuleInterface $module): ServerRequestInterface
+    private function withModuleContext(ServerRequestInterface $request, Route|SymfonyRoute $route, ModuleInterface $module): ServerRequestInterface
     {
         /** @phpstan-ignore classConstant.internal */
         $applicationType = SystemEnvironmentBuilder::REQUESTTYPE_BE;
