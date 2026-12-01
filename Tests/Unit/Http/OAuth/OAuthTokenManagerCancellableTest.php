@@ -29,6 +29,7 @@ use Netresearch\NrVault\Http\OAuth\OAuthTokenManager;
 use Netresearch\NrVault\Http\SecureHttpClientFactory;
 use Netresearch\NrVault\Http\TransportTickerInterface;
 use Netresearch\NrVault\Service\VaultServiceInterface;
+use Netresearch\NrVault\Tests\Support\TestHarnessException;
 use Netresearch\NrVault\Tests\Unit\Fixtures\AlwaysPublicDnsResolver;
 use Netresearch\NrVault\Tests\Unit\TestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -37,7 +38,6 @@ use PHPUnit\Framework\MockObject\Stub;
 use Psr\Http\Client\ClientInterface;
 use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\StreamInterface;
-use RuntimeException;
 
 use function assert;
 use function is_callable;
@@ -631,7 +631,7 @@ final class TokenTransfer
         assert($sink instanceof StreamInterface);
 
         if ($sink->write($bytes) !== strlen($bytes)) {
-            throw new RuntimeException('The sink must accept every byte, or curl aborts the transfer.', 1790500103);
+            throw new TestHarnessException('The sink must accept every byte, or curl aborts the transfer.', 1790500103);
         }
     }
 
@@ -686,7 +686,7 @@ final class TokenLoopTicker implements TransportTickerInterface
         // A loop that lost its bound would otherwise spin until the runner's
         // timeout; fail it as a test instead.
         if ($this->ticks > 250) {
-            throw new RuntimeException('The token transport was ticked without end; nothing bounded the loop.', 1790500104);
+            throw new TestHarnessException('The token transport was ticked without end; nothing bounded the loop.', 1790500104);
         }
 
         ($this->onTick)($this->ticks);

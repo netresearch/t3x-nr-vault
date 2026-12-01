@@ -19,6 +19,7 @@ use Netresearch\NrVault\Audit\Sink\AuditSinkInterface;
 use Netresearch\NrVault\Audit\Sink\AuditSinkRegistry;
 use Netresearch\NrVault\Audit\Sink\SinkDeliveryStateRepositoryInterface;
 use Netresearch\NrVault\Event\AuditIntegrityAlertEvent;
+use Netresearch\NrVault\Tests\Support\SimulatedFailureException;
 use Netresearch\NrVault\Tests\Unit\TestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -79,7 +80,7 @@ final class AuditSinkContractTest extends TestCase
                 static function () use ($operation, &$brokenCalls): void {
                     ++$brokenCalls;
                     if ($operation !== 'success-state') {
-                        throw new RuntimeException(
+                        throw new SimulatedFailureException(
                             'https://user:password@example.test/publish',
                             692441199,
                         );

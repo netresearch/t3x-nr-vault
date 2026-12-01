@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace Netresearch\NrVault\Tests\Unit\Traits;
 
+use Netresearch\NrVault\Tests\Support\SimulatedFailureException;
 use Netresearch\NrVault\Tests\Unit\TestCase;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -68,7 +69,7 @@ final class ExceptionMessageExpectationTraitTest extends TestCase
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessageToContain($needle);
 
-        throw new RuntimeException($thrown, 2734202747);
+        throw new SimulatedFailureException($thrown, 2734202747);
     }
 
     #[Test]
@@ -77,6 +78,6 @@ final class ExceptionMessageExpectationTraitTest extends TestCase
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessageToContain('');
 
-        throw new RuntimeException('', 1183658049);
+        throw new SimulatedFailureException('', 1183658049);
     }
 }

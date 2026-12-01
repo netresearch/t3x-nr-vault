@@ -25,13 +25,13 @@ use Netresearch\NrVault\Http\SecretPlacement;
 use Netresearch\NrVault\Http\SecureHttpClientFactory;
 use Netresearch\NrVault\Http\VaultHttpClientInterface;
 use Netresearch\NrVault\Service\VaultServiceInterface;
+use Netresearch\NrVault\Tests\Support\TestHarnessException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\Test;
 use Psr\Http\Client\ClientInterface;
 use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
-use RuntimeException;
 use Throwable;
 use TYPO3\TestingFramework\Core\Functional\FunctionalTestCase;
 
@@ -667,7 +667,7 @@ final class OAuthIntegrationTest extends FunctionalTestCase
     {
         $logFile = tempnam(sys_get_temp_dir(), 'nr-vault-mock-oauth-');
         if ($logFile === false) {
-            throw new RuntimeException('Could not create a log file for the mock OAuth server', 1789000001);
+            throw new TestHarnessException('Could not create a log file for the mock OAuth server', 1789000001);
         }
 
         self::$serverLogFile                       = $logFile;
@@ -712,7 +712,7 @@ final class OAuthIntegrationTest extends FunctionalTestCase
 
         $log = (string) file_get_contents($logFile);
 
-        throw new RuntimeException(
+        throw new TestHarnessException(
             'The embedded mock OAuth server did not start after ' . self::SERVER_START_ATTEMPTS
             . ' attempts. Server output: ' . $log,
             1789000002,
@@ -742,7 +742,7 @@ final class OAuthIntegrationTest extends FunctionalTestCase
     {
         $socket = stream_socket_server('tcp://' . self::LOOPBACK_HOST . ':0', $errorCode, $errorMessage);
         if ($socket === false) {
-            throw new RuntimeException('Could not reserve a loopback port: ' . $errorMessage, 1789000003);
+            throw new TestHarnessException('Could not reserve a loopback port: ' . $errorMessage, 1789000003);
         }
 
         $name = (string) stream_socket_get_name($socket, false);

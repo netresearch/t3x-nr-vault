@@ -9,7 +9,7 @@ declare(strict_types=1);
 
 namespace Netresearch\NrVault\Tests\Unit\Fixtures;
 
-use RuntimeException;
+use Netresearch\NrVault\Tests\Support\SimulatedFailureException;
 
 use function in_array;
 use function strlen;
@@ -176,7 +176,7 @@ final class FailingStreamWrapper
         self::$opens[] = ['path' => $path, 'mode' => $mode];
 
         if (self::$mode === self::MODE_OPEN_THROWS) {
-            throw new RuntimeException('fopen(): failed to open stream: simulated host failure', 1750000001);
+            throw new SimulatedFailureException('fopen(): failed to open stream: simulated host failure', 1750000001);
         }
 
         return self::$mode !== self::MODE_OPEN_REFUSED;

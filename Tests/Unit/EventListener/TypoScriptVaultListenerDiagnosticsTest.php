@@ -15,6 +15,7 @@ use Netresearch\NrVault\Configuration\ExtensionConfigurationInterface;
 use Netresearch\NrVault\EventListener\TypoScriptVaultListener;
 use Netresearch\NrVault\Security\FrontendPlaceholderPolicy;
 use Netresearch\NrVault\Service\VaultServiceInterface;
+use Netresearch\NrVault\Tests\Support\SimulatedFailureException;
 use Netresearch\NrVault\Tests\Unit\TestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -108,7 +109,7 @@ final class TypoScriptVaultListenerDiagnosticsTest extends TestCase
                         return 'synthetic-visible-value';
                     }
 
-                    throw new RuntimeException('missing actual secret', 1785000103);
+                    throw new SimulatedFailureException('missing actual secret', 1785000103);
                 },
             );
         $renderer = self::createStub(ContentObjectRenderer::class);

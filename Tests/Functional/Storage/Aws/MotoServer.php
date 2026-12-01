@@ -15,7 +15,7 @@ use Aws\Iam\IamClient;
 use Aws\SecretsManager\SecretsManagerClient;
 use GuzzleHttp\Client;
 use Netresearch\NrVault\Tests\Functional\Storage\HashiCorp\FreePortGenerator;
-use RuntimeException;
+use Netresearch\NrVault\Tests\Support\TestHarnessException;
 use Testcontainers\Container\GenericContainer;
 use Testcontainers\Container\StartedGenericContainer;
 use Throwable;
@@ -276,7 +276,7 @@ final class MotoServer
         $keyId  = is_array($key) ? ($key['AccessKeyId'] ?? null) : null;
         $secret = is_array($key) ? ($key['SecretAccessKey'] ?? null) : null;
         if (!is_string($keyId) || !is_string($secret)) {
-            throw new RuntimeException('Moto answered without an access key', 1794500101);
+            throw new TestHarnessException('Moto answered without an access key', 1794500101);
         }
 
         return [$keyId, $secret];
@@ -311,7 +311,7 @@ final class MotoServer
             usleep(500_000);
         }
 
-        throw new RuntimeException(
+        throw new TestHarnessException(
             sprintf("Moto did not answer within 120 seconds. Last attempt: %s\nIts log:\n%s", $seen, substr($container->logs(), -2000)),
             1794500100,
         );

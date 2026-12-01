@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 use MyVendor\MyDeeplExtension\Service\DeepLService;
 use Netresearch\NrVault\Service\VaultService;
+use Netresearch\NrVault\Tests\Support\TestHarnessException;
 use Symfony\Component\Config\FileLocator;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
@@ -20,7 +21,7 @@ return static function (
 ): void {
     $source = (new ReflectionClass(VaultService::class))->getFileName();
     if ($source === false) {
-        throw new RuntimeException(
+        throw new TestHarnessException(
             'The vault service must have a source file for the documentation fixture.',
             1735900001,
         );

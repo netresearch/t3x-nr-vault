@@ -9,7 +9,7 @@ declare(strict_types=1);
 
 namespace Netresearch\NrVault\Tests\Functional\Storage\HashiCorp;
 
-use RuntimeException;
+use Netresearch\NrVault\Tests\Support\TestHarnessException;
 use Testcontainers\Utils\PortGenerator\PortGenerator;
 
 use function sprintf;
@@ -27,7 +27,7 @@ final class FreePortGenerator implements PortGenerator
     {
         $socket = stream_socket_server('tcp://127.0.0.1:0', $errorCode, $errorMessage);
         if ($socket === false) {
-            throw new RuntimeException(sprintf('Could not reserve a free port: %s', $errorMessage), 1794400105);
+            throw new TestHarnessException(sprintf('Could not reserve a free port: %s', $errorMessage), 1794400105);
         }
 
         $name = (string) stream_socket_get_name($socket, false);

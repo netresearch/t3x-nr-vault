@@ -13,6 +13,7 @@ use Doctrine\DBAL\Result;
 use Netresearch\NrVault\Exception\TechnicalActorException;
 use Netresearch\NrVault\Security\TechnicalActor;
 use Netresearch\NrVault\Security\TechnicalActorContext;
+use Netresearch\NrVault\Tests\Support\SimulatedFailureException;
 use Netresearch\NrVault\Tests\Unit\TestCase;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -332,7 +333,7 @@ final class TechnicalActorContextTest extends TestCase
 
         try {
             $subject->runAs(42, static function (): never {
-                throw new RuntimeException('boom', 1234);
+                throw new SimulatedFailureException('boom', 1234);
             });
             self::fail('Expected RuntimeException');
         } catch (RuntimeException $exception) {
