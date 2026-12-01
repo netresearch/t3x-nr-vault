@@ -28,7 +28,6 @@ use Netresearch\NrVault\Security\AccessControlServiceInterface;
 use Netresearch\NrVault\Security\TechnicalActorContextInterface;
 use Netresearch\NrVault\Security\VaultPermission;
 use Netresearch\NrVault\Utility\CsvFormulaSanitizer;
-use RuntimeException;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
@@ -816,13 +815,13 @@ final class VaultAuditCommand extends Command
         // containing \" closes the quoted cell and turns the remaining bytes
         // into further cells that CsvFormulaSanitizer never inspected.
         if (fputcsv($handle, AuditChainExporter::columns(), escape: '') === false) {
-            throw new RuntimeException(self::EXPORT_WRITE_FAILED, 7587470477);
+            throw new VaultException(self::EXPORT_WRITE_FAILED, 7587470477);
         }
 
         $written = 0;
         foreach ($export->rows as $row) {
             if (fputcsv($handle, CsvFormulaSanitizer::neutralizeRow($row), escape: '') === false) {
-                throw new RuntimeException(self::EXPORT_WRITE_FAILED, 8923280063);
+                throw new VaultException(self::EXPORT_WRITE_FAILED, 8923280063);
             }
 
             ++$written;
@@ -837,7 +836,7 @@ final class VaultAuditCommand extends Command
     private function writeOrFail($handle, string $data): void
     {
         if (fwrite($handle, $data) !== strlen($data)) {
-            throw new RuntimeException(self::EXPORT_WRITE_FAILED, 7005647479);
+            throw new VaultException(self::EXPORT_WRITE_FAILED, 7005647479);
         }
     }
 

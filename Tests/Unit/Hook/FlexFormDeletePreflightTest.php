@@ -15,6 +15,7 @@ use Netresearch\NrVault\Domain\Dto\SecretDetails;
 use Netresearch\NrVault\Domain\Model\Secret;
 use Netresearch\NrVault\Exception\AccessDeniedException;
 use Netresearch\NrVault\Exception\SecretNotFoundException;
+use Netresearch\NrVault\Exception\VaultException;
 use Netresearch\NrVault\Hook\FlexFormVaultHook;
 use Netresearch\NrVault\Hook\RecordLinkFactory;
 use Netresearch\NrVault\Hook\VaultFailureReporter;
@@ -29,6 +30,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 use RuntimeException;
+use Stringable;
 use Throwable;
 use TYPO3\CMS\Core\Configuration\FlexForm\Exception\InvalidIdentifierException;
 use TYPO3\CMS\Core\Configuration\FlexForm\FlexFormTools;
@@ -788,6 +790,52 @@ final class FlexFormDeletePreflightTest extends TestCase
         yield 'data structure parse refused' => ['parse', new RuntimeException('synthetic', 1792483212)];
         yield 'data structure parse error' => ['parse', new Error('synthetic')];
         yield 'stored XML unparseable' => ['xml', new RuntimeException('unused', 1792483213)];
+    }
+
+    /**
+     * The cancelled delete is reported with the vault's own exception type,
+     * so the log names the vault as the source of the refusal.
+     */
+    #[Test]
+    #[DataProvider('unlocatablePositionReasons')]
+    public function unlocatableVaultPositionsAreLoggedAsAVaultException(string $failingStep, string $reason): void
+    {
+        $tools = self::createStub(FlexFormTools::class);
+        if ($failingStep === 'identifier') {
+            $tools->method('getDataStructureIdentifier')->willThrowException(new InvalidIdentifierException('synthetic', 1792483215));
+        } else {
+            $tools->method('getDataStructureIdentifier')->willReturn('vault-ds');
+            $tools->method('parseDataStructureByIdentifier')->willReturn(['sheets' => []]);
+        }
+
+        $records = [];
+        $logger  = self::createStub(LoggerInterface::class);
+        $logger->method('error')->willReturnCallback(
+            static function (string|Stringable $message, array $context) use (&$records): void {
+                $records[] = $context;
+            },
+        );
+        $this->subject = $this->createSubject($logger, $tools);
+        $row           = $failingStep === 'xml'
+            ? ['flex_a' => '<T3FlexForms><data>' . self::FIRST . '</T3FlexForms>']
+            : ['flex_a' => $this->flexXml([self::FIRST])];
+        $cancelled = false;
+
+        self::assertNull($this->runDeleteRow($row, $cancelled));
+        self::assertTrue($cancelled);
+        self::assertCount(1, $records);
+        self::assertSame(VaultException::class, $records[0]['exceptionClass']);
+        self::assertIsString($records[0]['error']);
+        self::assertStringContainsString($reason, $records[0]['error']);
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function unlocatablePositionReasons(): iterable
+    {
+        yield 'data structure unresolved' => ['identifier', 'could not be resolved, so its vault secret positions cannot be located'];
+        yield 'stored XML unparseable' => ['xml', 'could not be parsed, so its vault secret positions cannot be located'];
     }
 
     #[Test]
