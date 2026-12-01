@@ -565,6 +565,7 @@ final class SiteSecretNamespaceTest extends AbstractVaultFunctionalTestCase
         try {
             $deniedMetadata = $service->getMetadata('site:other:payment_key');
         } catch (AccessDeniedException) {
+            // A denial by exception is accepted too; the assertion below checks that nothing leaked.
         }
 
         self::assertNull(
@@ -576,6 +577,7 @@ final class SiteSecretNamespaceTest extends AbstractVaultFunctionalTestCase
         try {
             $deniedPlaintext = $service->retrieve('site:other:payment_key');
         } catch (AccessDeniedException) {
+            // A denial by exception is accepted too; the assertion below checks that nothing leaked.
         }
 
         self::assertNull(

@@ -124,7 +124,10 @@ final class ProbeSpySink implements AuditSinkInterface
         private readonly ?Throwable $throwOnAnchor = null,
     ) {}
 
-    public function publish(AuditLogEntry $entry, string $chainTip): void {}
+    public function publish(AuditLogEntry $entry, string $chainTip): void
+    {
+        // This test double ignores entries; the test exercises another method.
+    }
 
     public function publishAnchor(ChainTipAnchor $anchor): void
     {
@@ -135,7 +138,10 @@ final class ProbeSpySink implements AuditSinkInterface
         }
     }
 
-    public function publishAlert(AuditIntegrityAlert $alert): void {}
+    public function publishAlert(AuditIntegrityAlert $alert): void
+    {
+        // This test double ignores alerts; the test exercises another method.
+    }
 
     public function getIdentifier(): string
     {

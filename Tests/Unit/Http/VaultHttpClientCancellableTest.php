@@ -200,7 +200,7 @@ final class VaultHttpClientCancellableTest extends TestCase
 
         $transfer = new StubbedTransfer();
         // Never settles: the only way out of the loop is the signal.
-        $transport = $this->transportWith($transfer, new ClosureTicker(static function (): void {}));
+        $transport = $this->transportWith($transfer, new ClosureTicker($this->noOpTick()));
 
         // The pre-flight check consumes the first answer, so three falses put
         // the abort on the third pass through the loop.
@@ -275,7 +275,7 @@ final class VaultHttpClientCancellableTest extends TestCase
         $this->vaultService->expects(self::never())->method('retrieve');
 
         $transfer  = new StubbedTransfer();
-        $transport = $this->transportWith($transfer, new ClosureTicker(static function (): void {}));
+        $transport = $this->transportWith($transfer, new ClosureTicker($this->noOpTick()));
 
         $auditedRows = [];
         $this->recordAuditRows($auditedRows);
@@ -310,7 +310,7 @@ final class VaultHttpClientCancellableTest extends TestCase
         $this->vaultService->expects(self::never())->method('retrieve');
 
         $transfer  = new StubbedTransfer();
-        $transport = $this->transportWith($transfer, new ClosureTicker(static function (): void {}));
+        $transport = $this->transportWith($transfer, new ClosureTicker($this->noOpTick()));
 
         $auditedRows = [];
         $this->recordAuditRows($auditedRows);
@@ -345,7 +345,7 @@ final class VaultHttpClientCancellableTest extends TestCase
         $this->vaultService->expects(self::once())->method('retrieve')->willReturn(null);
 
         $transfer  = new StubbedTransfer();
-        $transport = $this->transportWith($transfer, new ClosureTicker(static function (): void {}));
+        $transport = $this->transportWith($transfer, new ClosureTicker($this->noOpTick()));
 
         $auditedRows = [];
         $this->recordAuditRows($auditedRows);
@@ -490,7 +490,7 @@ final class VaultHttpClientCancellableTest extends TestCase
         $this->vaultService->expects(self::never())->method('retrieve');
 
         $transfer  = new StubbedTransfer();
-        $transport = $this->transportWith($transfer, new ClosureTicker(static function (): void {}));
+        $transport = $this->transportWith($transfer, new ClosureTicker($this->noOpTick()));
 
         $auditedRows = [];
         $this->recordAuditRows($auditedRows);
@@ -530,7 +530,7 @@ final class VaultHttpClientCancellableTest extends TestCase
         $this->vaultService->expects(self::never())->method('retrieve');
 
         $transfer  = new StubbedTransfer();
-        $transport = $this->transportWith($transfer, new ClosureTicker(static function (): void {}));
+        $transport = $this->transportWith($transfer, new ClosureTicker($this->noOpTick()));
 
         $statusCodes = [];
         $this->auditLogService
@@ -577,7 +577,7 @@ final class VaultHttpClientCancellableTest extends TestCase
         $this->vaultService->expects(self::once())->method('retrieve')->willReturn('s3cret');
 
         $transfer  = new StubbedTransfer();
-        $transport = $this->transportWith($transfer, new ClosureTicker(static function (): void {}));
+        $transport = $this->transportWith($transfer, new ClosureTicker($this->noOpTick()));
 
         $auditedRows = [];
         $this->recordAuditRows($auditedRows);
@@ -947,7 +947,7 @@ final class VaultHttpClientCancellableTest extends TestCase
         // pre-flight decision exists to close.
         $this->vaultService->expects(self::once())->method('retrieve')->willReturn('s3cret');
 
-        $ticker    = new ClosureTicker(static function (): void {});
+        $ticker    = new ClosureTicker($this->noOpTick());
         $transport = new CancellableTransport(new ThrowingOnSendClient(), $ticker, 5.0);
 
         $auditedRows = [];
@@ -1053,7 +1053,7 @@ final class VaultHttpClientCancellableTest extends TestCase
             ->willReturn(new Response(204));
 
         $transfer  = new StubbedTransfer();
-        $ticker    = new ClosureTicker(static function (): void {});
+        $ticker    = new ClosureTicker($this->noOpTick());
         $transport = $this->transportWith($transfer, $ticker);
 
         $auditedActions = [];
@@ -1197,7 +1197,7 @@ final class VaultHttpClientCancellableTest extends TestCase
         $this->vaultService->expects(self::once())->method('retrieve')->willReturn('s3cret');
 
         $transfer  = new StubbedTransfer();
-        $ticker    = new ClosureTicker(static function (): void {});
+        $ticker    = new ClosureTicker($this->noOpTick());
         $transport = $this->transportWith(
             $transfer,
             $ticker,
@@ -1281,7 +1281,7 @@ final class VaultHttpClientCancellableTest extends TestCase
         $this->vaultService->expects(self::once())->method('retrieve')->willReturn('s3cret');
 
         $transfer  = new StubbedTransfer();
-        $ticker    = new ClosureTicker(static function (): void {});
+        $ticker    = new ClosureTicker($this->noOpTick());
         $client    = $this->transportWith($transfer, $ticker)->client();
         $transport = new CancellableTransport($client, $ticker, 0.0);
 
@@ -1365,7 +1365,7 @@ final class VaultHttpClientCancellableTest extends TestCase
         $this->vaultService->expects(self::once())->method('retrieve')->willReturn('s3cret');
 
         $transfer  = new StubbedTransfer();
-        $transport = $this->transportWith($transfer, new ClosureTicker(static function (): void {}));
+        $transport = $this->transportWith($transfer, new ClosureTicker($this->noOpTick()));
 
         $auditedRows = [];
         $this->recordAuditRows($auditedRows);
@@ -1563,7 +1563,7 @@ final class VaultHttpClientCancellableTest extends TestCase
         $tokenTransfer  = new StubbedTransfer();
         $tokenTransport = new CancellableTransport(
             new Client(['handler' => HandlerStack::create($tokenTransfer->handler())]),
-            new ClosureTicker(static function (): void {}),
+            new ClosureTicker($this->noOpTick()),
             45.0,
         );
 
@@ -1658,7 +1658,7 @@ final class VaultHttpClientCancellableTest extends TestCase
         $this->vaultService->expects(self::once())->method('retrieve')->willReturn('s3cret');
 
         $transfer = new StubbedTransfer();
-        $ticker   = $this->timedTicker(static function (): void {});
+        $ticker   = $this->timedTicker($this->noOpTick());
 
         $this->assertIdleAbort($transfer, $ticker);
     }
@@ -1905,6 +1905,19 @@ final class VaultHttpClientCancellableTest extends TestCase
     // =========================================================================
     // Harness
     // =========================================================================
+
+    /**
+     * A tick callback with no action, for tests where the signal, the
+     * deadline or the transfer stub ends the loop.
+     *
+     * @return Closure(): void
+     */
+    private function noOpTick(): Closure
+    {
+        return static function (): void {
+            // No action per tick: the loop must end for another reason.
+        };
+    }
 
     /**
      * A ticker for the timed tests of section 18: every tick takes

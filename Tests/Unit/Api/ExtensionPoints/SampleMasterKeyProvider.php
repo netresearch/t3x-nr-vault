@@ -51,5 +51,8 @@ final class SampleMasterKeyProvider implements MasterKeyProviderInterface
         return sodium_crypto_secretbox_keygen();
     }
 
-    public static function clearCachedKey(): void {}
+    public static function clearCachedKey(): void
+    {
+        // This test double caches no key, so there is nothing to clear.
+    }
 }

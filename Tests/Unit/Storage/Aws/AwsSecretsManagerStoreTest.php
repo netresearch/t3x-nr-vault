@@ -573,6 +573,7 @@ final class AwsSecretsManagerStoreTest extends TestCase
             $store->write('api_key', ['k' => 'v']);
             self::fail('The refused create must be reported.');
         } catch (AwsSecretsManagerException) {
+            // Expected: the call above throws; if it does not, self::fail() fails the test.
         }
 
         self::assertCount(2, $this->requests);

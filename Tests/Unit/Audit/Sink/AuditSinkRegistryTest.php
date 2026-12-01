@@ -803,9 +803,15 @@ final class ReentrantAlertSink implements AuditSinkInterface
         private readonly RegistryHolder $holder,
     ) {}
 
-    public function publish(AuditLogEntry $entry, string $chainTip): void {}
+    public function publish(AuditLogEntry $entry, string $chainTip): void
+    {
+        // This test double ignores entries; the test exercises another method.
+    }
 
-    public function publishAnchor(ChainTipAnchor $anchor): void {}
+    public function publishAnchor(ChainTipAnchor $anchor): void
+    {
+        // This test double ignores anchors; the test exercises another method.
+    }
 
     public function publishAlert(AuditIntegrityAlert $alert): void
     {
