@@ -228,58 +228,10 @@ final class StreamingResponseBody implements StreamInterface
             }
 
             if ($this->transfer->isSettled()) {
-                if ($this->transfer->isRejected()) {
-                    // The same failed state as every other failure: closed,
-                    // and no end of stream.
-                    $this->fail();
-
-                    $reason = $this->transfer->settledValue();
-
-                    if ($this->sink->overflowed()) {
-                        throw new VaultException(
-                            self::BUFFER_LIMIT_MESSAGE,
-                            1790487103,
-                            $reason instanceof Throwable ? $reason : null,
-                        );
-                    }
-
-                    throw new VaultException(
-                        self::FAILED_MESSAGE,
-                        1790475706,
-                        $reason instanceof Throwable ? $reason : null,
-                    );
-                }
-
-                return '';
+                return $this->settledRead();
             }
 
-            try {
-                $step = $this->transfer->advance();
-            } catch (Throwable $throwable) {
-                // advance() tore the transfer down already; the body is
-                // finished too, and did not complete.
-                $this->fail();
-
-                throw $throwable;
-            }
-
-            if ($step === StreamingTransfer::CANCELLED) {
-                $this->fail();
-
-                throw new RequestCancelledException(self::CANCELLED_MESSAGE, 1790475704);
-            }
-
-            if ($step === StreamingTransfer::BUDGET_EXHAUSTED) {
-                $this->fail();
-
-                throw new VaultException(self::BUDGET_EXHAUSTED_MESSAGE, 1790475705);
-            }
-
-            if ($step === StreamingTransfer::IDLE_EXHAUSTED) {
-                $this->fail();
-
-                throw new VaultException(self::IDLE_EXHAUSTED_MESSAGE, 1790487202);
-            }
+            $this->step();
         }
     }
 
@@ -315,6 +267,78 @@ final class StreamingResponseBody implements StreamInterface
     public function getMetadata(?string $key = null)
     {
         return $key === null ? [] : null;
+    }
+
+    /**
+     * What read() returns once the transfer has settled: '' when it
+     * completed. When it was rejected, the body fails and a VaultException
+     * names the reason: the buffer limit or a failed transfer.
+     *
+     * @throws VaultException When the transfer was rejected
+     */
+    private function settledRead(): string
+    {
+        if (!$this->transfer->isRejected()) {
+            return '';
+        }
+
+        // The same failed state as every other failure: closed, and no end
+        // of stream.
+        $this->fail();
+
+        $reason = $this->transfer->settledValue();
+
+        if ($this->sink->overflowed()) {
+            throw new VaultException(
+                self::BUFFER_LIMIT_MESSAGE,
+                1790487103,
+                $reason instanceof Throwable ? $reason : null,
+            );
+        }
+
+        throw new VaultException(
+            self::FAILED_MESSAGE,
+            1790475706,
+            $reason instanceof Throwable ? $reason : null,
+        );
+    }
+
+    /**
+     * Advance the transfer by one step. A step that ends in cancellation or
+     * in an exhausted wall-clock or idle bound fails the body and throws.
+     *
+     * @throws RequestCancelledException When the caller's signal aborted the transfer
+     * @throws VaultException            When a bound was exhausted
+     */
+    private function step(): void
+    {
+        try {
+            $step = $this->transfer->advance();
+        } catch (Throwable $throwable) {
+            // advance() tore the transfer down already; the body is
+            // finished too, and did not complete.
+            $this->fail();
+
+            throw $throwable;
+        }
+
+        if ($step === StreamingTransfer::CANCELLED) {
+            $this->fail();
+
+            throw new RequestCancelledException(self::CANCELLED_MESSAGE, 1790475704);
+        }
+
+        if ($step === StreamingTransfer::BUDGET_EXHAUSTED) {
+            $this->fail();
+
+            throw new VaultException(self::BUDGET_EXHAUSTED_MESSAGE, 1790475705);
+        }
+
+        if ($step === StreamingTransfer::IDLE_EXHAUSTED) {
+            $this->fail();
+
+            throw new VaultException(self::IDLE_EXHAUSTED_MESSAGE, 1790487202);
+        }
     }
 
     /**

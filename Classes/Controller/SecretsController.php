@@ -100,17 +100,7 @@ final readonly class SecretsController
 
         $this->addDocHeaderButtons($moduleTemplate);
 
-        // Get filter parameters from POST body (filter form uses POST to avoid iframe issues)
-        $bodyRaw       = $request->getParsedBody();
-        $body          = is_array($bodyRaw) ? $bodyRaw : [];
-        $identifierVal = $body['identifier'] ?? '';
-        $statusVal     = $body['status'] ?? '';
-        $ownerVal      = $body['owner'] ?? 0;
-        $filters       = [
-            'identifier' => is_string($identifierVal) ? trim($identifierVal) : '',
-            'status'     => is_string($statusVal) ? $statusVal : '',
-            'owner'      => is_numeric($ownerVal) ? (int) $ownerVal : 0,
-        ];
+        $filters = $this->listFilters($request);
 
         // Disabled secrets are listed too. They are the only surface from
         // which one can be re-enabled — the toggle renders per listed row —
@@ -124,35 +114,9 @@ final readonly class SecretsController
 
         $formattedSecrets = [];
         foreach ($secrets as $secret) {
-            // Apply filters
-            if ($filters['identifier'] !== '' && stripos($secret->identifier, $filters['identifier']) === false) {
-                continue;
+            if ($this->matchesListFilters($secret, $filters)) {
+                $formattedSecrets[] = $this->formatListRow($secret, $userCache);
             }
-
-            if ($filters['status'] === 'active' && !$secret->enabled) {
-                continue;
-            }
-
-            if ($filters['status'] === 'disabled' && $secret->enabled) {
-                continue;
-            }
-
-            if ($filters['owner'] > 0 && $secret->ownerUid !== $filters['owner']) {
-                continue;
-            }
-
-            $ownerUid           = $secret->ownerUid;
-            $formattedSecrets[] = [
-                'identifier'  => $secret->identifier,
-                'owner_uid'   => $ownerUid,
-                'owner_name'  => $userCache[$ownerUid] ?? 'User #' . $ownerUid,
-                'created'     => date(self::DATE_FORMAT, $secret->createdAt),
-                'updated'     => date(self::DATE_FORMAT, $secret->updatedAt),
-                'read_count'  => $secret->readCount,
-                'last_read'   => $secret->lastReadAt !== null ? date(self::DATE_FORMAT, $secret->lastReadAt) : '-',
-                'description' => $secret->description,
-                'hidden'      => !$secret->enabled,
-            ];
         }
 
         $this->pageRenderer->addCssFile('EXT:nr_vault/Resources/Public/Css/backend.css');
@@ -291,11 +255,8 @@ final readonly class SecretsController
      */
     public function toggleAction(ServerRequestInterface $request): ResponseInterface
     {
-        $bodyRaw       = $request->getParsedBody();
-        $body          = is_array($bodyRaw) ? $bodyRaw : [];
-        $identifierVal = $body['identifier'] ?? '';
-        $identifier    = is_string($identifierVal) ? $identifierVal : '';
-        $isAjax        = $this->isAjaxRequest($request);
+        $identifier = $this->postedIdentifier($request);
+        $isAjax     = $this->isAjaxRequest($request);
 
         // Enabling/disabling a secret changes its availability to every
         // consumer, so it belongs to policy management rather than to editing
@@ -323,19 +284,7 @@ final readonly class SecretsController
         // not apply to exactly the secrets this action re-enables.
         $secret = $this->secretRepository->findByIdentifierIncludingDisabled($identifier);
         if ($secret instanceof Secret && !$this->accessGuard->canWrite($secret)) {
-            $this->auditLogService->log(
-                $identifier,
-                AuditAction::AccessDenied->value,
-                false,
-                'Toggle access denied',
-            );
-
-            if ($isAjax) {
-                /** @phpstan-ignore new.internalClass, method.internalClass */
-                return new JsonResponse(['success' => false, 'error' => 'Access denied'], 403);
-            }
-
-            return $this->accessGuard->deniedForSecretResponse($request);
+            return $this->deniedToggleResponse($request, $identifier, $isAjax);
         }
 
         // The button toggles, the service sets: read the current state here
@@ -444,6 +393,39 @@ final readonly class SecretsController
     }
 
     /**
+     * The `identifier` field of the POST body, or '' when it is missing or
+     * not a string.
+     */
+    private function postedIdentifier(ServerRequestInterface $request): string
+    {
+        $bodyRaw       = $request->getParsedBody();
+        $body          = is_array($bodyRaw) ? $bodyRaw : [];
+        $identifierVal = $body['identifier'] ?? '';
+
+        return is_string($identifierVal) ? $identifierVal : '';
+    }
+
+    /**
+     * Audit a toggle the per-secret write gate refused, and answer with 403.
+     */
+    private function deniedToggleResponse(ServerRequestInterface $request, string $identifier, bool $isAjax): ResponseInterface
+    {
+        $this->auditLogService->log(
+            $identifier,
+            AuditAction::AccessDenied->value,
+            false,
+            'Toggle access denied',
+        );
+
+        if ($isAjax) {
+            /** @phpstan-ignore new.internalClass, method.internalClass */
+            return new JsonResponse(['success' => false, 'error' => 'Access denied'], 403);
+        }
+
+        return $this->accessGuard->deniedForSecretResponse($request);
+    }
+
+    /**
      * Build the response for a toggle request that lacks a secret identifier.
      */
     private function toggleMissingIdentifierResponse(bool $isAjax, LanguageService $lang): ResponseInterface
@@ -541,6 +523,69 @@ final readonly class SecretsController
         assert($GLOBALS['LANG'] instanceof LanguageService);
 
         return $GLOBALS['LANG'];
+    }
+
+    /**
+     * Filter parameters of the secrets list, read from the POST body (the
+     * filter form uses POST to avoid iframe issues).
+     *
+     * @return array{identifier: string, status: string, owner: int}
+     */
+    private function listFilters(ServerRequestInterface $request): array
+    {
+        $bodyRaw       = $request->getParsedBody();
+        $body          = is_array($bodyRaw) ? $bodyRaw : [];
+        $identifierVal = $body['identifier'] ?? '';
+        $statusVal     = $body['status'] ?? '';
+        $ownerVal      = $body['owner'] ?? 0;
+
+        return [
+            'identifier' => is_string($identifierVal) ? trim($identifierVal) : '',
+            'status'     => is_string($statusVal) ? $statusVal : '',
+            'owner'      => is_numeric($ownerVal) ? (int) $ownerVal : 0,
+        ];
+    }
+
+    /**
+     * @param array{identifier: string, status: string, owner: int} $filters
+     */
+    private function matchesListFilters(SecretMetadata $secret, array $filters): bool
+    {
+        if ($filters['identifier'] !== '' && stripos($secret->identifier, $filters['identifier']) === false) {
+            return false;
+        }
+
+        if ($filters['status'] === 'active' && !$secret->enabled) {
+            return false;
+        }
+
+        if ($filters['status'] === 'disabled' && $secret->enabled) {
+            return false;
+        }
+
+        return $filters['owner'] <= 0 || $secret->ownerUid === $filters['owner'];
+    }
+
+    /**
+     * @param array<int, string> $userCache
+     *
+     * @return array<string, mixed>
+     */
+    private function formatListRow(SecretMetadata $secret, array $userCache): array
+    {
+        $ownerUid = $secret->ownerUid;
+
+        return [
+            'identifier'  => $secret->identifier,
+            'owner_uid'   => $ownerUid,
+            'owner_name'  => $userCache[$ownerUid] ?? 'User #' . $ownerUid,
+            'created'     => date(self::DATE_FORMAT, $secret->createdAt),
+            'updated'     => date(self::DATE_FORMAT, $secret->updatedAt),
+            'read_count'  => $secret->readCount,
+            'last_read'   => $secret->lastReadAt !== null ? date(self::DATE_FORMAT, $secret->lastReadAt) : '-',
+            'description' => $secret->description,
+            'hidden'      => !$secret->enabled,
+        ];
     }
 
     /**

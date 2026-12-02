@@ -1079,38 +1079,52 @@ final class FlexFormVaultHook
                 continue;
             }
 
-            foreach ($sheetData['lDEF'] as $fieldPath => &$fieldData) {
-                if (!is_array($fieldData)) {
-                    continue;
-                }
-
-                $fieldPathStr  = (string) $fieldPath;
-                $elementConfig = $this->getFlexFormElementConfig($sheetConfig, $fieldPathStr);
-
-                $configArray = $elementConfig['config'] ?? [];
-                $renderType  = is_array($configArray) ? ($configArray['renderType'] ?? '') : '';
-                $keyPath     = ['data', (string) $sheetName, 'lDEF', $fieldPathStr];
-                if (is_string($renderType) && $renderType === 'vaultSecret') {
-                    $visitor($fieldData, (string) $sheetName, $fieldPathStr, $keyPath);
-
-                    continue;
-                }
-
-                // Check for section container with repeating elements
-                $this->processSectionContainerFields(
-                    $fieldData,
-                    $sheetConfig,
-                    (string) $sheetName,
-                    $fieldPathStr,
-                    $keyPath,
-                    $visitor,
-                );
-            }
-
-            unset($fieldData);
+            $this->walkSheetFields($sheetData['lDEF'], $sheetConfig, (string) $sheetName, $visitor);
         }
 
         unset($sheetData);
+    }
+
+    /**
+     * The per-sheet half of walkVaultSecretElements(): visit the vaultSecret
+     * fields of one sheet's `lDEF` block, flat or inside a section container.
+     * `$fields` is passed by reference so the visitor's changes reach `$data`.
+     *
+     * @param array<mixed, mixed>                                                                                          $fields
+     * @param array{ROOT?: array{el?: array<string, mixed>}}                                                               $sheetConfig
+     * @param callable(array<mixed, mixed> &$fieldData, string $sheetName, string $fieldPath, list<string> $keyPath): void $visitor
+     */
+    private function walkSheetFields(array &$fields, array $sheetConfig, string $sheetName, callable $visitor): void
+    {
+        foreach ($fields as $fieldPath => &$fieldData) {
+            if (!is_array($fieldData)) {
+                continue;
+            }
+
+            $fieldPathStr  = (string) $fieldPath;
+            $elementConfig = $this->getFlexFormElementConfig($sheetConfig, $fieldPathStr);
+
+            $configArray = $elementConfig['config'] ?? [];
+            $renderType  = is_array($configArray) ? ($configArray['renderType'] ?? '') : '';
+            $keyPath     = ['data', $sheetName, 'lDEF', $fieldPathStr];
+            if (is_string($renderType) && $renderType === 'vaultSecret') {
+                $visitor($fieldData, $sheetName, $fieldPathStr, $keyPath);
+
+                continue;
+            }
+
+            // Check for section container with repeating elements
+            $this->processSectionContainerFields(
+                $fieldData,
+                $sheetConfig,
+                $sheetName,
+                $fieldPathStr,
+                $keyPath,
+                $visitor,
+            );
+        }
+
+        unset($fieldData);
     }
 
     /**
