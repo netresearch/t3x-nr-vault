@@ -1303,6 +1303,33 @@ final class AwsSecretsManagerAdapterTest extends TestCase
 
     private function adapter(string $endpoint = '', string $region = 'eu-central-1', bool $sdkInstalled = true, bool $versionedStore = true): AwsSecretsManagerAdapter
     {
+        $repository = $this->repository();
+
+        $configuration = $this->createMock(ExtensionConfigurationInterface::class);
+        $configuration->method('getAwsConfig')->willReturn(new AwsSecretsConfig(
+            region: $region,
+            secretPrefix: 'typo3/',
+            endpoint: $endpoint,
+        ));
+
+        $kv = $this->versionedStore($sdkInstalled);
+
+        if (!$versionedStore) {
+            // A store implementing only AwsSecretStoreInterface, as one written
+            // before #567 does.
+            $kv = $this->unversionedStore($kv);
+        }
+
+        $masterKey = $this->createMock(MasterKeyProviderInterface::class);
+        $masterKey->method('getMasterKey')->willReturnCallback(fn (): string => $this->masterKey);
+
+        $logger = $this->warningLogger();
+
+        return new AwsSecretsManagerAdapter(new LocalEncryptionAdapter($repository), $kv, $configuration, new InstallationMarker($masterKey), $this->journal, $logger);
+    }
+
+    private function repository(): SecretRepositoryInterface
+    {
         $repository = $this->createMock(SecretRepositoryInterface::class);
         $repository->method('findByIdentifier')->willReturnCallback(
             fn (string $identifier): ?Secret => $this->rows[$identifier] ?? null,
@@ -1345,14 +1372,12 @@ final class AwsSecretsManagerAdapterTest extends TestCase
             unset($this->rows[$secret->getIdentifier()]);
         });
 
-        $configuration = $this->createMock(ExtensionConfigurationInterface::class);
-        $configuration->method('getAwsConfig')->willReturn(new AwsSecretsConfig(
-            region: $region,
-            secretPrefix: 'typo3/',
-            endpoint: $endpoint,
-        ));
+        return $repository;
+    }
 
-        $kv = new class ($this, $sdkInstalled) implements AwsSecretStoreInterface, AwsVersionedSecretStoreInterface {
+    private function versionedStore(bool $sdkInstalled): AwsSecretStoreInterface&AwsVersionedSecretStoreInterface
+    {
+        return new class ($this, $sdkInstalled) implements AwsSecretStoreInterface, AwsVersionedSecretStoreInterface {
             public function __construct(private readonly AwsSecretsManagerAdapterTest $test, private readonly bool $sdkInstalled) {}
 
             public function isSdkInstalled(): bool
@@ -1437,59 +1462,58 @@ final class AwsSecretsManagerAdapterTest extends TestCase
                 return 'eu-central-1:typo3/' . $identifier;
             }
         };
+    }
 
-        if (!$versionedStore) {
-            // A store implementing only AwsSecretStoreInterface, as one written
-            // before #567 does.
-            $kv = new class ($kv) implements AwsSecretStoreInterface {
-                public function __construct(private readonly AwsSecretStoreInterface $inner) {}
+    private function unversionedStore(AwsSecretStoreInterface $inner): AwsSecretStoreInterface
+    {
+        return new class ($inner) implements AwsSecretStoreInterface {
+            public function __construct(private readonly AwsSecretStoreInterface $inner) {}
 
-                public function isSdkInstalled(): bool
-                {
-                    return $this->inner->isSdkInstalled();
-                }
+            public function isSdkInstalled(): bool
+            {
+                return $this->inner->isSdkInstalled();
+            }
 
-                public function read(string $identifier): ?array
-                {
-                    return $this->inner->read($identifier);
-                }
+            public function read(string $identifier): ?array
+            {
+                return $this->inner->read($identifier);
+            }
 
-                public function create(string $identifier, array $data): string
-                {
-                    return $this->inner->create($identifier, $data);
-                }
+            public function create(string $identifier, array $data): string
+            {
+                return $this->inner->create($identifier, $data);
+            }
 
-                public function write(string $identifier, array $data): string
-                {
-                    return $this->inner->write($identifier, $data);
-                }
+            public function write(string $identifier, array $data): string
+            {
+                return $this->inner->write($identifier, $data);
+            }
 
-                public function restoreIfCurrent(string $identifier, array $data, string $versionId): bool
-                {
-                    return $this->inner->restoreIfCurrent($identifier, $data, $versionId);
-                }
+            public function restoreIfCurrent(string $identifier, array $data, string $versionId): bool
+            {
+                return $this->inner->restoreIfCurrent($identifier, $data, $versionId);
+            }
 
-                public function destroyIfCurrent(string $identifier, string $versionId): bool
-                {
-                    return $this->inner->destroyIfCurrent($identifier, $versionId);
-                }
+            public function destroyIfCurrent(string $identifier, string $versionId): bool
+            {
+                return $this->inner->destroyIfCurrent($identifier, $versionId);
+            }
 
-                public function destroy(string $identifier): void
-                {
-                    $this->inner->destroy($identifier);
-                }
+            public function destroy(string $identifier): void
+            {
+                $this->inner->destroy($identifier);
+            }
 
-                public function reference(string $identifier): string
-                {
-                    return $this->inner->reference($identifier);
-                }
-            };
-        }
+            public function reference(string $identifier): string
+            {
+                return $this->inner->reference($identifier);
+            }
+        };
+    }
 
-        $masterKey = $this->createMock(MasterKeyProviderInterface::class);
-        $masterKey->method('getMasterKey')->willReturnCallback(fn (): string => $this->masterKey);
-
-        $logger = new class ($this) extends AbstractLogger {
+    private function warningLogger(): AbstractLogger
+    {
+        return new class ($this) extends AbstractLogger {
             public function __construct(private readonly AwsSecretsManagerAdapterTest $test) {}
 
             public function log($level, string|Stringable $message, array $context = []): void
@@ -1499,7 +1523,5 @@ final class AwsSecretsManagerAdapterTest extends TestCase
                 }
             }
         };
-
-        return new AwsSecretsManagerAdapter(new LocalEncryptionAdapter($repository), $kv, $configuration, new InstallationMarker($masterKey), $this->journal, $logger);
     }
 }

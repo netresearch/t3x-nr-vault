@@ -87,33 +87,9 @@ final class FlexFormCopyLinkFailureTest extends TestCase
             self::TABLE,
             ['flex_a' => ['type' => 'flex']],
         );
-        $vault = $this->createMock(VaultServiceInterface::class);
-        $vault->method('exists')->willReturn(true);
-        $vault->method('retrieve')->willReturn('synthetic-copy-value');
         $created   = [];
         $abandoned = [];
-        $vault
-            ->method('store')
-            ->willReturnCallback(
-                static function (string $id) use (&$created): void {
-                    $created[] = $id;
-                },
-            );
-        $vault
-            ->method('delete')
-            ->willReturnCallback(
-                static function (
-                    string $id,
-                ) use (&$abandoned, $cleanupFailureClass): void {
-                    $abandoned[] = $id;
-                    if ($cleanupFailureClass !== null) {
-                        throw new $cleanupFailureClass(
-                            'synthetic private cleanup failure',
-                            972712907,
-                        );
-                    }
-                },
-            );
+        $vault     = $this->recordingVault($created, $abandoned, $cleanupFailureClass);
         $sourceXml = '<T3FlexForms><data><sheet index="sDEF"><language index="lDEF"><field index="key"><value index="vDEF">' . self::SOURCE . '</value></field><field index="label"><value index="vDEF">synthetic nonsecret label</value></field></language></sheet></data></T3FlexForms>';
         $realTools = new FlexFormTools(
             self::createStub(EventDispatcherInterface::class),
@@ -131,97 +107,16 @@ final class FlexFormCopyLinkFailureTest extends TestCase
         /** @phpstan-ignore method.internal */
         $copyXml    = $realTools->flexArray2Xml($copyData);
         $storedCopy = $copyXml;
-        $result     = $this->createMock(Result::class);
-        $result
-            ->method('fetchAllAssociative')
-            ->willReturn(
-                [
-                    ['uid' => 42, 'flex_a' => $sourceXml],
-                    ['uid' => 100, 'flex_a' => $copyXml],
-                ],
-            );
-        $query = $this->createMock(QueryBuilder::class);
-        foreach (['select', 'from', 'where'] as $method) {
-            $query->method($method)->willReturnSelf();
-        }
-
-        $query->method('executeQuery')->willReturn($result);
-        $pool->method('getQueryBuilderForTable')->willReturn($query);
-        $connection     = $this->createMock(Connection::class);
+        $pool->method('getQueryBuilderForTable')->willReturn($this->queryReturning($sourceXml, $copyXml));
         $updateAttempts = 0;
-        $connection
-            ->method('update')
-            ->willReturnCallback(
-                static function (
-                    string $table,
-                    array $changes,
-                ) use ($stage, $failure, $failurePersists, $recoveryFails, &$updateAttempts, &$storedCopy): int {
-                    ++$updateAttempts;
-                    if ($stage === 'database' && ($updateAttempts === 1 || $recoveryFails)) {
-                        if ($failurePersists && $updateAttempts === 1) {
-                            $storedCopy = $changes['flex_a'];
-                        }
-
-                        throw $failure;
-                    }
-
-                    $storedCopy = $changes['flex_a'];
-
-                    return 1;
-                },
-            );
+        $connection     = $this->linkWritingConnection($stage, $failure, $failurePersists, $recoveryFails, $updateAttempts, $storedCopy);
         $pool->method('getConnectionForTable')->willReturn($connection);
-        $tools = $this->createMock(FlexFormTools::class);
-        $tools->method('getDataStructureIdentifier')->willReturn('copy-ds');
-        $tools->method('parseDataStructureByIdentifier')->willReturn([
-            'sheets' => [
-                'sDEF' => [
-                    'ROOT' => [
-                        'el' => [
-                            'key'   => ['config' => ['type' => 'input', 'renderType' => 'vaultSecret']],
-                            'label' => ['config' => ['type' => 'input']],
-                        ],
-                    ],
-                ],
-            ],
-        ]);
         $serializationAttempts = 0;
-        $tools
-            ->method('flexArray2Xml')
-            ->willReturnCallback(
-                static function (
-                    array $flex,
-                ) use ($stage, $failure, $realTools, $recoveryFails, &$serializationAttempts): string {
-                    ++$serializationAttempts;
-                    if ($stage === 'serialization' && ($serializationAttempts === 1 || $recoveryFails)) {
-                        throw $failure;
-                    }
-
-                    /** @phpstan-ignore method.internal */
-                    return $realTools->flexArray2Xml($flex);
-                },
-            );
-        $handler = $this->createMock(DataHandler::class);
-        /** @phpstan-ignore property.internal */
-        $handler->copyMappingArray = [self::TABLE => [42 => 100]];
-
-        $messages = [];
-        $handler
-            ->method('log')
-            ->willReturnCallback(
-                static function (
-                    string $table,
-                    int $uid,
-                    int $action,
-                    ?int $recpid,
-                    int $error,
-                    string $message,
-                ) use (&$messages): void {
-                    $messages[] = $message;
-                },
-            );
-        $logger  = $this->diagnosticLogger($writerFailureClass);
-        $subject = new FlexFormVaultHook(
+        $tools                 = $this->serializingTools($stage, $failure, $realTools, $recoveryFails, $serializationAttempts);
+        $messages              = [];
+        $handler               = $this->loggingDataHandler($messages);
+        $logger                = $this->diagnosticLogger($writerFailureClass);
+        $subject               = new FlexFormVaultHook(
             $pool,
             $this->tcaSchemaFactory,
             $vault,
@@ -274,26 +169,7 @@ final class FlexFormCopyLinkFailureTest extends TestCase
         );
         self::assertIsString($storedCopy);
 
-        if (!$recoveryFails) {
-            self::assertStringNotContainsString(self::SOURCE, $storedCopy);
-            self::assertStringNotContainsString($created[0], $storedCopy);
-            self::assertSame($stage === 'database' ? 2 : 1, $updateAttempts);
-        } else {
-            self::assertSame($stage === 'database' ? 2 : 0, $updateAttempts);
-            self::assertStringContainsString('may still', $messages[0] ?? '');
-            self::assertStringContainsString(
-                'manual review',
-                $messages[0] ?? '',
-            );
-            self::assertStringNotContainsString(
-                'were cleared',
-                $messages[0] ?? '',
-            );
-            self::assertStringContainsString(
-                $stage === 'database' ? $created[0] : self::SOURCE,
-                $storedCopy,
-            );
-        }
+        $this->assertRecoveryOutcome($stage, $recoveryFails, $storedCopy, $created, $updateAttempts, $messages);
 
         self::assertStringContainsString(
             'synthetic nonsecret label',
@@ -350,5 +226,200 @@ final class FlexFormCopyLinkFailureTest extends TestCase
         }
 
         return $logger;
+    }
+
+    /**
+     * @param list<string>                 $created
+     * @param list<string>                 $abandoned
+     * @param class-string<Throwable>|null $cleanupFailureClass
+     */
+    private function recordingVault(
+        array &$created,
+        array &$abandoned,
+        ?string $cleanupFailureClass,
+    ): VaultServiceInterface {
+        $vault = $this->createMock(VaultServiceInterface::class);
+        $vault->method('exists')->willReturn(true);
+        $vault->method('retrieve')->willReturn('synthetic-copy-value');
+        $vault
+            ->method('store')
+            ->willReturnCallback(
+                static function (string $id) use (&$created): void {
+                    $created[] = $id;
+                },
+            );
+        $vault
+            ->method('delete')
+            ->willReturnCallback(
+                static function (
+                    string $id,
+                ) use (&$abandoned, $cleanupFailureClass): void {
+                    $abandoned[] = $id;
+                    if ($cleanupFailureClass !== null) {
+                        throw new $cleanupFailureClass(
+                            'synthetic private cleanup failure',
+                            972712907,
+                        );
+                    }
+                },
+            );
+
+        return $vault;
+    }
+
+    private function queryReturning(string $sourceXml, string $copyXml): QueryBuilder
+    {
+        $result = $this->createMock(Result::class);
+        $result
+            ->method('fetchAllAssociative')
+            ->willReturn(
+                [
+                    ['uid' => 42, 'flex_a' => $sourceXml],
+                    ['uid' => 100, 'flex_a' => $copyXml],
+                ],
+            );
+        $query = $this->createMock(QueryBuilder::class);
+        foreach (['select', 'from', 'where'] as $method) {
+            $query->method($method)->willReturnSelf();
+        }
+
+        $query->method('executeQuery')->willReturn($result);
+
+        return $query;
+    }
+
+    private function linkWritingConnection(
+        string $stage,
+        Throwable $failure,
+        bool $failurePersists,
+        bool $recoveryFails,
+        int &$updateAttempts,
+        mixed &$storedCopy,
+    ): Connection {
+        $connection = $this->createMock(Connection::class);
+        $connection
+            ->method('update')
+            ->willReturnCallback(
+                static function (
+                    string $table,
+                    array $changes,
+                ) use ($stage, $failure, $failurePersists, $recoveryFails, &$updateAttempts, &$storedCopy): int {
+                    ++$updateAttempts;
+                    if ($stage === 'database' && ($updateAttempts === 1 || $recoveryFails)) {
+                        if ($failurePersists && $updateAttempts === 1) {
+                            $storedCopy = $changes['flex_a'];
+                        }
+
+                        throw $failure;
+                    }
+
+                    $storedCopy = $changes['flex_a'];
+
+                    return 1;
+                },
+            );
+
+        return $connection;
+    }
+
+    private function serializingTools(
+        string $stage,
+        Throwable $failure,
+        FlexFormTools $realTools,
+        bool $recoveryFails,
+        int &$serializationAttempts,
+    ): FlexFormTools {
+        $tools = $this->createMock(FlexFormTools::class);
+        $tools->method('getDataStructureIdentifier')->willReturn('copy-ds');
+        $tools->method('parseDataStructureByIdentifier')->willReturn([
+            'sheets' => [
+                'sDEF' => [
+                    'ROOT' => [
+                        'el' => [
+                            'key'   => ['config' => ['type' => 'input', 'renderType' => 'vaultSecret']],
+                            'label' => ['config' => ['type' => 'input']],
+                        ],
+                    ],
+                ],
+            ],
+        ]);
+        $tools
+            ->method('flexArray2Xml')
+            ->willReturnCallback(
+                static function (
+                    array $flex,
+                ) use ($stage, $failure, $realTools, $recoveryFails, &$serializationAttempts): string {
+                    ++$serializationAttempts;
+                    if ($stage === 'serialization' && ($serializationAttempts === 1 || $recoveryFails)) {
+                        throw $failure;
+                    }
+
+                    /** @phpstan-ignore method.internal */
+                    return $realTools->flexArray2Xml($flex);
+                },
+            );
+
+        return $tools;
+    }
+
+    /**
+     * @param list<string> $messages
+     */
+    private function loggingDataHandler(array &$messages): DataHandler
+    {
+        $handler = $this->createMock(DataHandler::class);
+        /** @phpstan-ignore property.internal */
+        $handler->copyMappingArray = [self::TABLE => [42 => 100]];
+
+        $handler
+            ->method('log')
+            ->willReturnCallback(
+                static function (
+                    string $table,
+                    int $uid,
+                    int $action,
+                    ?int $recpid,
+                    int $error,
+                    string $message,
+                ) use (&$messages): void {
+                    $messages[] = $message;
+                },
+            );
+
+        return $handler;
+    }
+
+    /**
+     * @param list<string> $created
+     * @param list<string> $messages
+     */
+    private function assertRecoveryOutcome(
+        string $stage,
+        bool $recoveryFails,
+        string $storedCopy,
+        array $created,
+        int $updateAttempts,
+        array $messages,
+    ): void {
+        if (!$recoveryFails) {
+            self::assertStringNotContainsString(self::SOURCE, $storedCopy);
+            self::assertStringNotContainsString($created[0], $storedCopy);
+            self::assertSame($stage === 'database' ? 2 : 1, $updateAttempts);
+        } else {
+            self::assertSame($stage === 'database' ? 2 : 0, $updateAttempts);
+            self::assertStringContainsString('may still', $messages[0] ?? '');
+            self::assertStringContainsString(
+                'manual review',
+                $messages[0] ?? '',
+            );
+            self::assertStringNotContainsString(
+                'were cleared',
+                $messages[0] ?? '',
+            );
+            self::assertStringContainsString(
+                $stage === 'database' ? $created[0] : self::SOURCE,
+                $storedCopy,
+            );
+        }
     }
 }

@@ -207,41 +207,7 @@ final class ApiSurfaceRenderer
      */
     private function declaredLines(ReflectionClass $reflection): array
     {
-        $lines = [];
-
-        if ($reflection->isEnum()) {
-            $enumName = $reflection->getName();
-            assert(is_subclass_of($enumName, UnitEnum::class));
-            $enum = new ReflectionEnum($enumName);
-            foreach ($enum->getCases() as $case) {
-                // The BACKING VALUE is rendered, not just the case name: for
-                // this package the values are the frozen vocabulary (the
-                // AuditAction strings are persisted in audit rows and bound
-                // into the HMAC chain), and a name-only line would let a
-                // value change sail through green. Deliberate divergence
-                // from the nr-llm original, which renders names only.
-                $lines[] = $case instanceof ReflectionEnumBackedCase
-                    ? sprintf('case %s = %s', $case->getName(), json_encode($case->getBackingValue(), JSON_THROW_ON_ERROR))
-                    : 'case ' . $case->getName();
-            }
-        }
-
-        foreach ($reflection->getReflectionConstants(ReflectionClassConstant::IS_PUBLIC) as $constant) {
-            if ($constant->getDeclaringClass()->getName() !== $reflection->getName()) {
-                continue;
-            }
-
-            if ($constant->isEnumCase()) {
-                continue;
-            }
-
-            $value   = $constant->getValue();
-            $lines[] = sprintf(
-                'const %s = %s',
-                $constant->getName(),
-                is_scalar($value) || $value === null ? json_encode($value, JSON_THROW_ON_ERROR) : 'array',
-            );
-        }
+        $lines = [...$this->enumCaseLines($reflection), ...$this->constantLines($reflection)];
 
         foreach ($this->declaredPublicProperties($reflection) as $property) {
             $lines[] = sprintf(
@@ -275,6 +241,64 @@ final class ApiSurfaceRenderer
         }
 
         sort($lines);
+
+        return $lines;
+    }
+
+    /**
+     * @param ReflectionClass<object> $reflection
+     *
+     * @return list<string>
+     */
+    private function enumCaseLines(ReflectionClass $reflection): array
+    {
+        $lines = [];
+
+        if ($reflection->isEnum()) {
+            $enumName = $reflection->getName();
+            assert(is_subclass_of($enumName, UnitEnum::class));
+            $enum = new ReflectionEnum($enumName);
+            foreach ($enum->getCases() as $case) {
+                // The BACKING VALUE is rendered, not just the case name: for
+                // this package the values are the frozen vocabulary (the
+                // AuditAction strings are persisted in audit rows and bound
+                // into the HMAC chain), and a name-only line would let a
+                // value change sail through green. Deliberate divergence
+                // from the nr-llm original, which renders names only.
+                $lines[] = $case instanceof ReflectionEnumBackedCase
+                    ? sprintf('case %s = %s', $case->getName(), json_encode($case->getBackingValue(), JSON_THROW_ON_ERROR))
+                    : 'case ' . $case->getName();
+            }
+        }
+
+        return $lines;
+    }
+
+    /**
+     * @param ReflectionClass<object> $reflection
+     *
+     * @return list<string>
+     */
+    private function constantLines(ReflectionClass $reflection): array
+    {
+        $lines = [];
+
+        foreach ($reflection->getReflectionConstants(ReflectionClassConstant::IS_PUBLIC) as $constant) {
+            if ($constant->getDeclaringClass()->getName() !== $reflection->getName()) {
+                continue;
+            }
+
+            if ($constant->isEnumCase()) {
+                continue;
+            }
+
+            $value   = $constant->getValue();
+            $lines[] = sprintf(
+                'const %s = %s',
+                $constant->getName(),
+                is_scalar($value) || $value === null ? json_encode($value, JSON_THROW_ON_ERROR) : 'array',
+            );
+        }
 
         return $lines;
     }

@@ -2649,32 +2649,7 @@ final class DataHandlerHookTest extends TestCase
         $blankFailure                        = $blankFailureClass === null ? null : new $blankFailureClass('synthetic blanking unavailable');
         $deleteFailure                       = $deleteFailureClass === null ? null : new $deleteFailureClass('synthetic clone cleanup unavailable');
         $writes                              = [];
-        $result                              = self::createStub(Result::class);
-        $result->method('fetchAssociative')->willReturn($sourceFields);
-        $connection = self::createStub(Connection::class);
-        $connection->method('select')->willReturn($result);
-        $connection
-            ->method('update')
-            ->willReturnCallback(
-                static function (
-                    string $table,
-                    array $values,
-                    array $where,
-                ) use (&$writes, &$copiedFields, $writeFailure, $blankFailure): int {
-                    $writes[] = [$table, $values, $where];
-                    if (count($writes) === 1) {
-                        throw $writeFailure;
-                    }
-
-                    if ($blankFailure !== null) {
-                        throw $blankFailure;
-                    }
-
-                    $copiedFields = array_replace($copiedFields, $values);
-
-                    return 1;
-                },
-            );
+        $connection                          = $this->cloneReferenceConnection($sourceFields, $writes, $copiedFields, $writeFailure, $blankFailure);
         $this->connectionPool
             ->method('getConnectionForTable')
             ->willReturn($connection);
@@ -3015,6 +2990,51 @@ final class DataHandlerHookTest extends TestCase
         $command = ['action' => 'publish', 'swapWith' => 8];
         $this->subject->processCmdmap_preProcess('version', 'tx_test', 7, $command, $this->dataHandler, false);
         $this->subject->processCmdmap_postProcess('version', 'tx_test', 7, $command, $this->dataHandler, false);
+    }
+
+    /**
+     * Fails the first update (the clone reference write); later updates
+     * (the blanking) fail with $blankFailure or apply to $copiedFields.
+     *
+     * @param array<string, string>                           $sourceFields
+     * @param list<array{string, array<mixed>, array<mixed>}> $writes
+     * @param array<string, mixed>                            $copiedFields
+     */
+    private function cloneReferenceConnection(
+        array $sourceFields,
+        array &$writes,
+        array &$copiedFields,
+        Throwable $writeFailure,
+        ?Throwable $blankFailure,
+    ): Connection {
+        $result = self::createStub(Result::class);
+        $result->method('fetchAssociative')->willReturn($sourceFields);
+        $connection = self::createStub(Connection::class);
+        $connection->method('select')->willReturn($result);
+        $connection
+            ->method('update')
+            ->willReturnCallback(
+                static function (
+                    string $table,
+                    array $values,
+                    array $where,
+                ) use (&$writes, &$copiedFields, $writeFailure, $blankFailure): int {
+                    $writes[] = [$table, $values, $where];
+                    if (count($writes) === 1) {
+                        throw $writeFailure;
+                    }
+
+                    if ($blankFailure instanceof Throwable) {
+                        throw $blankFailure;
+                    }
+
+                    $copiedFields = array_replace($copiedFields, $values);
+
+                    return 1;
+                },
+            );
+
+        return $connection;
     }
 
     /**

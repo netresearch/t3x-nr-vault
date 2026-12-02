@@ -1172,6 +1172,37 @@ final class HashiCorpAdapterTest extends TestCase
 
     private function adapter(string $address = 'https://vault.example.com:8200', bool $atomic = true): HashiCorpAdapter
     {
+        $repository = $this->repository();
+
+        $configuration = $this->createMock(ExtensionConfigurationInterface::class);
+        $configuration->method('getHashiCorpConfig')->willReturn(new VaultServerConfig(
+            address: $address,
+            path: 'secret/data/typo3',
+            authMethod: 'token',
+            token: 'unit-token',
+        ));
+
+        $kv = $this->kvStore($atomic);
+
+        $masterKey = $this->createMock(MasterKeyProviderInterface::class);
+        $masterKey->method('getMasterKey')->willReturnCallback(fn (): string => $this->masterKey);
+
+        $logger = new class ($this) extends AbstractLogger {
+            public function __construct(private readonly HashiCorpAdapterTest $test) {}
+
+            public function log($level, string|Stringable $message, array $context = []): void
+            {
+                if ($level === 'warning') {
+                    $this->test->recordWarning((string) $message);
+                }
+            }
+        };
+
+        return new HashiCorpAdapter(new LocalEncryptionAdapter($repository), $kv, $configuration, new InstallationMarker($masterKey), $this->journal, $logger);
+    }
+
+    private function repository(): SecretRepositoryInterface
+    {
         $repository = $this->createMock(SecretRepositoryInterface::class);
         $repository->method('findByIdentifier')->willReturnCallback(
             fn (string $identifier): ?Secret => $this->rows[$identifier] ?? null,
@@ -1214,15 +1245,12 @@ final class HashiCorpAdapterTest extends TestCase
             unset($this->rows[$secret->getIdentifier()]);
         });
 
-        $configuration = $this->createMock(ExtensionConfigurationInterface::class);
-        $configuration->method('getHashiCorpConfig')->willReturn(new VaultServerConfig(
-            address: $address,
-            path: 'secret/data/typo3',
-            authMethod: 'token',
-            token: 'unit-token',
-        ));
+        return $repository;
+    }
 
-        $kv = $atomic ? new class ($this) implements AtomicKvStoreInterface {
+    private function kvStore(bool $atomic): KvStoreInterface
+    {
+        return $atomic ? new class ($this) implements AtomicKvStoreInterface {
             public function __construct(private readonly HashiCorpAdapterTest $test) {}
 
             public function read(string $identifier): ?array
@@ -1303,21 +1331,5 @@ final class HashiCorpAdapterTest extends TestCase
                 return 'secret/data/typo3/' . $identifier;
             }
         };
-
-        $masterKey = $this->createMock(MasterKeyProviderInterface::class);
-        $masterKey->method('getMasterKey')->willReturnCallback(fn (): string => $this->masterKey);
-
-        $logger = new class ($this) extends AbstractLogger {
-            public function __construct(private readonly HashiCorpAdapterTest $test) {}
-
-            public function log($level, string|Stringable $message, array $context = []): void
-            {
-                if ($level === 'warning') {
-                    $this->test->recordWarning((string) $message);
-                }
-            }
-        };
-
-        return new HashiCorpAdapter(new LocalEncryptionAdapter($repository), $kv, $configuration, new InstallationMarker($masterKey), $this->journal, $logger);
     }
 }
