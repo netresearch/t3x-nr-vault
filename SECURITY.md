@@ -338,7 +338,7 @@ The bundle is covered by a build-provenance attestation, which stays verifiable
 after the run artifact expires:
 
 ```bash
-gh attestation verify release-evidence-1.2.3.tar.gz --repo netresearch/t3x-nr-vault
+gh attestation verify release-evidence-1.2.3.tar.gz --repo lufox-digital/t3x-nr-vault
 ```
 
 Release artifacts themselves (SBOMs in SPDX and CycloneDX, `checksums.txt`,
@@ -349,11 +349,11 @@ sha256sum -c checksums.txt
 
 cosign verify-blob \
   --bundle nr-vault-1.2.3.zip.sigstore.json \
-  --certificate-identity-regexp "https://github.com/netresearch/.*" \
+  --certificate-identity-regexp "https://github.com/(netresearch|lufox-digital)/.*" \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
   nr-vault-1.2.3.zip
 
-gh attestation verify nr-vault-1.2.3.zip --repo netresearch/t3x-nr-vault
+gh attestation verify nr-vault-1.2.3.zip --repo lufox-digital/t3x-nr-vault
 ```
 
 A failed signature or checksum means the file you hold is not the file we

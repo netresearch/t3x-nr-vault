@@ -471,7 +471,7 @@ v4: chapter 10 (Malicious Code), chapter 14 (Configuration).*
             outlives the 90-day run-artifact retention
         -   :file:`.github/workflows/release-evidence.yml`; verify with
             ``gh attestation verify release-evidence-<version>.tar.gz
-            --repo netresearch/t3x-nr-vault``
+            --repo lufox-digital/t3x-nr-vault``
 
     *   -   Software bill of materials
         -   Two SBOMs per tagged release via ``anchore/sbom-action``:

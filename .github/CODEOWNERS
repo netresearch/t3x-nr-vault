@@ -4,13 +4,13 @@
 # https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners
 
 # Default owner for all files
-*                       @netresearch/typo3
+*                       @lufox-digital/typo3
 
 # Security-sensitive code (explicit for visibility). These paths also require
 # a threat-model delta — see CONTRIBUTING.md.
-/Classes/Crypto/        @netresearch/typo3
-/Classes/Security/      @netresearch/typo3
-/Classes/Audit/         @netresearch/typo3
-/Classes/Http/          @netresearch/typo3
-/SECURITY.md            @netresearch/typo3
-/.github/workflows/     @netresearch/typo3
+/Classes/Crypto/        @lufox-digital/typo3
+/Classes/Security/      @lufox-digital/typo3
+/Classes/Audit/         @lufox-digital/typo3
+/Classes/Http/          @lufox-digital/typo3
+/SECURITY.md            @lufox-digital/typo3
+/.github/workflows/     @lufox-digital/typo3

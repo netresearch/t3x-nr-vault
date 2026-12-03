@@ -528,7 +528,7 @@ the list below is what is actually declared here.
 ..  code-block:: bash
     :caption: Verifying a published release
 
-    gh release download v<version> -R netresearch/t3x-nr-vault -D release-assets
+    gh release download v<version> -R lufox-digital/t3x-nr-vault -D release-assets
     cd release-assets
 
     # Integrity.
@@ -537,12 +537,12 @@ the list below is what is actually declared here.
     # Signature (keyless — identity and issuer must match the release workflow).
     cosign verify-blob \
         --bundle nr-vault-<version>.zip.sigstore.json \
-        --certificate-identity-regexp 'https://github\.com/netresearch/.+' \
+        --certificate-identity-regexp 'https://github\.com/(netresearch|lufox-digital)/.+' \
         --certificate-oidc-issuer https://token.actions.githubusercontent.com \
         nr-vault-<version>.zip
 
     # Build provenance.
-    gh attestation verify nr-vault-<version>.zip -R netresearch/t3x-nr-vault
+    gh attestation verify nr-vault-<version>.zip -R lufox-digital/t3x-nr-vault
 
 Third-party actions in that release path are pinned to full commit SHAs.
 Netresearch-owned reusables are deliberately referenced at ``@main`` so
