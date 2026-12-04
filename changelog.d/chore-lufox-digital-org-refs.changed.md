@@ -1,1 +1,1 @@
-- References to reusable workflows, container images, Renovate presets and the GitHub API name the renamed organisation `lufox-digital`.
+- References to reusable workflows, Renovate presets and the GitHub API name the renamed organisation `lufox-digital`. Container image pull references stay on `ghcr.io/netresearch/` until GitHub has moved the packages.

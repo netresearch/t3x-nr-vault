@@ -349,11 +349,23 @@ sha256sum -c checksums.txt
 
 cosign verify-blob \
   --bundle nr-vault-1.2.3.zip.sigstore.json \
-  --certificate-identity-regexp "https://github.com/(netresearch|lufox-digital)/.*" \
+  --certificate-identity-regexp "https://github.com/lufox-digital/.*" \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
   nr-vault-1.2.3.zip
 
 gh attestation verify nr-vault-1.2.3.zip --repo lufox-digital/t3x-nr-vault
+```
+
+Releases made before the organisation rename (2026-12-04) are signed with the old identity `https://github.com/netresearch/…`, so the commands above reject them. Do not widen the patterns to the old name, which now belongs to another organisation. Verify such a release against the immutable IDs of this repository (`1124082336`) and of our organisation and a signing time before the rename instead (route tested on 2026-12-04 with gh 2.106.0 on container images):
+
+```bash
+set -o pipefail
+gh attestation download nr-vault-1.2.3.zip --owner lufox-digital
+BUNDLE=sha256:<digest>.jsonl   # the file name gh attestation download printed
+TZ=UTC gh attestation verify nr-vault-1.2.3.zip \
+  --bundle "$BUNDLE" --owner netresearch --format json \
+  | jq -e 'all(.[]; .verificationResult.signature.certificate.sourceRepositoryOwnerIdentifier == "151247" and .verificationResult.signature.certificate.sourceRepositoryIdentifier == "1124082336"
+      and (.verificationResult.verifiedTimestamps | length > 0 and all(.[]; .timestamp < "2026-12-04T07:05:24Z")))'
 ```
 
 A failed signature or checksum means the file you hold is not the file we
