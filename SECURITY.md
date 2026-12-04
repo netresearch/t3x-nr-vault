@@ -365,7 +365,7 @@ BUNDLE=sha256:<digest>.jsonl   # the file name gh attestation download printed
 TZ=UTC gh attestation verify nr-vault-1.2.3.zip \
   --bundle "$BUNDLE" --owner netresearch --format json \
   | jq -e 'all(.[]; .verificationResult.signature.certificate.sourceRepositoryOwnerIdentifier == "151247" and .verificationResult.signature.certificate.sourceRepositoryIdentifier == "1124082336"
-      and (.verificationResult.verifiedTimestamps | length > 0 and all(.[]; .timestamp < "2026-12-04T07:05:24Z")))'
+      and (.verificationResult.verifiedTimestamps | length > 0 and all(.[]; (.timestamp | sub("\\.[0-9]+"; "") | fromdateiso8601) < ("2026-12-04T07:05:24Z" | fromdateiso8601))))'
 ```
 
 A failed signature or checksum means the file you hold is not the file we

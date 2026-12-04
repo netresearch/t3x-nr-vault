@@ -554,7 +554,7 @@ Releases made before the organisation rename (2026-12-04) are signed with the ol
     TZ=UTC gh attestation verify nr-vault-<version>.zip \
         --bundle "$BUNDLE" --owner netresearch --format json \
         | jq -e 'all(.[]; .verificationResult.signature.certificate.sourceRepositoryOwnerIdentifier == "151247" and .verificationResult.signature.certificate.sourceRepositoryIdentifier == "1124082336"
-            and (.verificationResult.verifiedTimestamps | length > 0 and all(.[]; .timestamp < "2026-12-04T07:05:24Z")))'
+            and (.verificationResult.verifiedTimestamps | length > 0 and all(.[]; (.timestamp | sub("\\.[0-9]+"; "") | fromdateiso8601) < ("2026-12-04T07:05:24Z" | fromdateiso8601))))'
 
 Third-party actions in that release path are pinned to full commit SHAs.
 Netresearch-owned reusables are deliberately referenced at ``@main`` so
