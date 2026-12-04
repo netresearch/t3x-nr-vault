@@ -266,8 +266,8 @@ final class IdentifierFuzzTest extends TestCase
 
         $startMemory = memory_get_usage();
 
-        $this->vaultFieldResolver->isVaultIdentifier($longString);
-        $this->flexFormVaultResolver->isVaultIdentifier($longString);
+        self::assertFalse($this->vaultFieldResolver->isVaultIdentifier($longString));
+        self::assertFalse($this->flexFormVaultResolver->isVaultIdentifier($longString));
 
         $endMemory = memory_get_usage();
 

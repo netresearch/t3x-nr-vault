@@ -1048,8 +1048,9 @@ final class DataHandlerHookTest extends TestCase
     public function aNestedDataHandlerDoesNotSettleTheOuterDiscard(): void
     {
         $this->mockDiscard(holders: 0);
-        $deletes        = new stdClass();
-        $deletes->count = 0;
+        $deletes = new class {
+            public int $count = 0;
+        };
         $this->vaultService->method('delete')->willReturnCallback(static function () use ($deletes): void {
             ++$deletes->count;
         });

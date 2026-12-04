@@ -61,6 +61,13 @@ parameters:
             # container when the interface exists (Services.Dashboard.php).
             - Classes/Widgets/AdminOnlyNumberWithIconWidget.php
             - Classes/Widgets/AdminOnlyBarChartWidget.php
+        analyse:
+            # PHPStan 2.4.0 stops with "Maximum call stack size reached.
+            # Infinite recursion?" while analysing this test, and the
+            # internal error fails the whole run. The file is still scanned
+            # for symbols; remove this entry once a PHPStan release
+            # analyses it again.
+            - Tests/Unit/Security/FrontendPlaceholderPolicyTest.php
     reportUnmatchedIgnoredErrors: false
 
     # Declares the TYPO3 upgrade-wizard API of the major that is NOT
