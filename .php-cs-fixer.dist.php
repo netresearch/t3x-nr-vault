@@ -1,7 +1,7 @@
 <?php
 
 /*
- * Copyright (c) 2025-2026 Netresearch DTT GmbH
+ * Copyright (c) 2025-2026 Lufox Digital GmbH
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
@@ -87,7 +87,7 @@ $extraRules = [
 ];
 
 $config = $createConfig(
-    "Copyright (c) 2025-2026 Netresearch DTT GmbH\nSPDX-License-Identifier: GPL-2.0-or-later",
+    "Copyright (c) 2025-2026 Lufox Digital GmbH\nSPDX-License-Identifier: GPL-2.0-or-later",
     __DIR__,
     $extraRules,
     [

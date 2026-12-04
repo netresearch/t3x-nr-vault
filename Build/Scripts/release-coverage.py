@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-# SPDX-FileCopyrightText: Netresearch DTT GmbH
+# SPDX-FileCopyrightText: Lufox Digital GmbH
 """Schedule complete coverage parts on four workers; retain a part per shard."""
 
 import argparse

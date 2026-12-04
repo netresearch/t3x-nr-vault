@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// SPDX-FileCopyrightText: Netresearch DTT GmbH
+// SPDX-FileCopyrightText: Lufox Digital GmbH
 
 import { expect, test, clickAndWaitForModule, filterByIdentifier, getModuleFrame, openDialogScope, saveRecord, submitIdentifierFilter, waitForModuleContent, waitForSecretsListReady, secretRow, boundList } from '../fixtures/auth';
 import type { Page, FrameLocator, Locator } from '@playwright/test';

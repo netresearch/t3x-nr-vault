@@ -2,7 +2,7 @@
 .. include:: /Includes.rst.txt
 
 .. SPDX-License-Identifier: GPL-2.0-or-later
-.. SPDX-FileCopyrightText: Netresearch DTT GmbH
+.. SPDX-FileCopyrightText: Lufox Digital GmbH
 
 .. _auditor-evidence-collection:
 
@@ -411,7 +411,7 @@ the list below is what is actually declared here.
             ``opengrep`` job
         -   **Opengrep**, not Semgrep, with the shared workflow's default
             arguments; which findings block CI is set by the organisation's
-            `static analysis rule <https://github.com/netresearch/.github/blob/main/SECURITY.md#static-analysis-sast>`__;
+            `static analysis rule <https://github.com/lufox-digital/.github/blob/main/SECURITY.md#static-analysis-sast>`__;
             SARIF uploaded to code scanning under category
             ``opengrep``. nr-vault passes no ``opengrep-config`` override, so
             the default applies
@@ -504,7 +504,7 @@ the list below is what is actually declared here.
     **Supply-chain controls are one level up — follow the delegation, do not
     infer from the call site.** This repository's :file:`release.yml` contains
     no SBOM, signing or checksum steps of its own. They live in the shared
-    reusable ``netresearch/typo3-ci-workflows/.github/workflows/release-typo3-extension.yml``,
+    reusable ``lufox-digital/typo3-ci-workflows/.github/workflows/release-typo3-extension.yml``,
     job ``build-and-sign``, which produces for every tagged release:
 
     *   ``<prefix>-<version>.sbom.spdx.json`` and ``.sbom.cdx.json`` —
@@ -557,7 +557,7 @@ Releases made before the organisation rename (2026-12-04) are signed with the ol
             and (.verificationResult.verifiedTimestamps | length > 0 and all(.[]; (.timestamp | sub("\\.[0-9]+"; "") | fromdateiso8601) < ("2026-12-04T07:05:24Z" | fromdateiso8601))))'
 
 Third-party actions in that release path are pinned to full commit SHAs.
-Netresearch-owned reusables are deliberately referenced at ``@main`` so
+Lufox-owned reusables are deliberately referenced at ``@main`` so
 upstream fixes propagate; an assessment should record that as policy rather
 than flag it as an oversight, and should pin the *observed revision* in its own
 evidence instead.

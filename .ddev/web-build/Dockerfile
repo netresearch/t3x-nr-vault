@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-# SPDX-FileCopyrightText: Netresearch DTT GmbH
+# SPDX-FileCopyrightText: Lufox Digital GmbH
 
 ARG BASE_IMAGE
 FROM $BASE_IMAGE
@@ -21,7 +21,7 @@ RUN if [ -f /usr/sbin/policy-rc.d ]; then cp -a /usr/sbin/policy-rc.d /usr/sbin/
 
 ENV EXTENSION_KEY "nr_vault"
 ENV DDEV_SITENAME "nr-vault"
-ENV GITHUB_URL "https://github.com/netresearch/t3x-nr-vault"
+ENV GITHUB_URL "https://github.com/lufox-digital/t3x-nr-vault"
 
 # Remove default Apache index.html and create PHP-based landing page with Netresearch branding
 RUN rm -f /var/www/html/index.html
@@ -32,7 +32,7 @@ $gitInfo = file_exists($gitInfoFile) ? json_decode(file_get_contents($gitInfoFil
 $gitBranch = $gitInfo['branch'] ?? 'unknown';
 $gitCommit = $gitInfo['commit'] ?? 'unknown';
 $prNumber = isset($gitInfo['pr']) && $gitInfo['pr'] !== 'unknown' && $gitInfo['pr'] !== 'none' ? $gitInfo['pr'] : null;
-$githubUrl = 'https://github.com/netresearch/t3x-nr-vault';
+$githubUrl = 'https://github.com/lufox-digital/t3x-nr-vault';
 $branchUrl = $githubUrl && $gitBranch !== 'unknown' ? $githubUrl . '/tree/' . urlencode($gitBranch) : null;
 $prUrl = $githubUrl && $prNumber ? $githubUrl . '/pull/' . $prNumber : null;
 ?>
@@ -184,7 +184,7 @@ $prUrl = $githubUrl && $prNumber ? $githubUrl . '/pull/' . $prNumber : null;
     <header class="header">
         <div class="header-left">
             <svg class="logo" viewBox="-75 -75 440 440" xmlns="http://www.w3.org/2000/svg">
-                <title>Netresearch DTT GmbH</title>
+                <title>Lufox Digital GmbH</title>
                 <g>
                     <path fill="#2999a4" d="M209.6,0V31.62h32.77a26.38,26.38,0,0,1,26.44,26.43V242a26.38,26.38,0,0,1-26.44,26.44H209.6V300h47.93a42.77,42.77,0,0,0,42.86-42.86V42.89A42.76,42.76,0,0,0,257.53,0ZM43.25,0A42.76,42.76,0,0,0,.39,42.89V257.18A42.76,42.76,0,0,0,43.25,300H91.18V268.46H58.4A26.38,26.38,0,0,1,32,242v-184A26.37,26.37,0,0,1,58.4,31.62H91.18V0Z" transform="translate(-0.39 -0.04)"/>
                     <path fill="#595a62" d="M221.44,120.41c0-34.48-13.94-57.82-48.93-57.82-26.62,0-48.54,7.74-64.17,26.56l-.7-22.06-28.31.06V232.94h31.59V124.69c7.14-18.38,32.14-34.8,53-34.5,27.38.4,25.2,26.24,26,45.81v96.94h31.58" transform="translate(-0.39 -0.04)"/>
@@ -226,7 +226,7 @@ $prUrl = $githubUrl && $prNumber ? $githubUrl . '/pull/' . $prNumber : null;
                 <h3>GitHub Repository</h3>
                 <p>Source code, issues, and pull requests.</p>
                 <div class="links">
-                    <a href="https://github.com/netresearch/t3x-nr-vault" class="btn btn-primary">View on GitHub</a>
+                    <a href="https://github.com/lufox-digital/t3x-nr-vault" class="btn btn-primary">View on GitHub</a>
                 </div>
             </div>
         </div>
@@ -262,7 +262,7 @@ $prUrl = $githubUrl && $prNumber ? $githubUrl . '/pull/' . $prNumber : null;
     </main>
 
     <footer class="footer">
-        <a href="https://www.netresearch.de/" target="_blank">Netresearch DTT GmbH</a>
+        <a href="https://www.lufox.de/" target="_blank">Lufox Digital GmbH</a>
     </footer>
 </body>
 </html>

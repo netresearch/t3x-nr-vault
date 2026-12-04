@@ -2,7 +2,7 @@
 .. include:: /Includes.rst.txt
 
 .. SPDX-License-Identifier: GPL-2.0-or-later
-.. SPDX-FileCopyrightText: Netresearch DTT GmbH
+.. SPDX-FileCopyrightText: Lufox Digital GmbH
 
 .. _auditor-control-mapping:
 
@@ -499,7 +499,7 @@ v4: chapter 10 (Malicious Code), chapter 14 (Configuration).*
     *   -   Third-party actions pinned by digest
         -   Every third-party ``uses:`` in the release path is pinned to a full
             commit SHA (``sbom-action``, ``cosign-installer``,
-            ``attest-build-provenance``, ``upload-artifact``). Netresearch-owned
+            ``attest-build-provenance``, ``upload-artifact``). Lufox-owned
             reusables intentionally stay on ``@main`` so upstream fixes
             propagate
         -   Reusable workflow source; :ref:`auditor-evidence-ci`
@@ -563,7 +563,7 @@ credit them as controls.
             to ``@main``, not by in-repo workflow steps
         -   Accepted, by netresearch convention. SBOM generation, Cosign
             signing and build-provenance attestation live in
-            ``netresearch/typo3-ci-workflows`` (referenced at ``@main`` so
+            ``lufox-digital/typo3-ci-workflows`` (referenced at ``@main`` so
             upstream fixes propagate), not in this repository's
             :file:`release.yml`. An assessment verifies them against the
             resolved reusable and the produced release assets, not against

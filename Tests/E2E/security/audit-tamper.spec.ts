@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// SPDX-FileCopyrightText: Netresearch DTT GmbH
+// SPDX-FileCopyrightText: Lufox Digital GmbH
 
 import { expect, test, getModuleFrame, saveRecord, waitForModuleContent } from '../fixtures/auth';
 import { isDbExecConfigured, runSql } from '../fixtures/db';

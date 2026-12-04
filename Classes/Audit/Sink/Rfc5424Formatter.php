@@ -1,7 +1,7 @@
 <?php
 
 /*
- * Copyright (c) 2025-2026 Netresearch DTT GmbH
+ * Copyright (c) 2025-2026 Lufox Digital GmbH
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
@@ -39,7 +39,7 @@ use function sprintf;
  * ## SD-ID
  *
  * RFC 5424 §6.3.2 requires an SD-ID to be either IANA-registered or of the form
- * `name@<private-enterprise-number>`. Netresearch has no registered PEN, so the
+ * `name@<private-enterprise-number>`. Lufox has no registered PEN, so the
  * elements use IANA's documentation/example PEN 32473 (RFC 5612 §5) — a
  * syntactically valid, deliberately non-colliding choice. Collector rules should
  * match on the full SD-ID string.

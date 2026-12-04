@@ -1,7 +1,7 @@
 <?php
 
 /*
- * Copyright (c) 2025-2026 Netresearch DTT GmbH
+ * Copyright (c) 2025-2026 Lufox Digital GmbH
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
@@ -156,7 +156,7 @@ if ($updateMode) {
     sort($legacyFiles);
     $header = <<<'TXT'
         # SPDX-License-Identifier: GPL-2.0-or-later
-        # SPDX-FileCopyrightText: Netresearch DTT GmbH
+        # SPDX-FileCopyrightText: Lufox Digital GmbH
         # Tech-debt allow-list: nr-vault unit tests still extending PHPUnit's TestCase
         # or TYPO3's UnitTestCase directly (instead of the project base).
         #

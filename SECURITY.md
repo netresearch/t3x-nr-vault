@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
-<!-- SPDX-FileCopyrightText: Netresearch DTT GmbH -->
+<!-- SPDX-FileCopyrightText: Lufox Digital GmbH -->
 # Security Policy
 
 ## Supported Versions
@@ -22,7 +22,7 @@ We take security vulnerabilities in nr-vault seriously. If you discover a securi
 
 Use GitHub's private security reporting feature:
 
-**[Report a vulnerability](https://github.com/netresearch/t3x-nr-vault/security/advisories/new)**
+**[Report a vulnerability](https://github.com/lufox-digital/t3x-nr-vault/security/advisories/new)**
 
 Include the following information:
 - Description of the vulnerability
@@ -153,7 +153,7 @@ requests (Composer Audit, Dependency Review, License Check, Opengrep,
 CodeQL, Betterleaks, zizmor; see
 [CONTRIBUTING.md](CONTRIBUTING.md#governance-and-policies)) are handled
 under the organisation policy
-[Handling of Dependency and Code Analysis Findings](https://github.com/netresearch/.github/blob/main/SECURITY.md#handling-of-dependency-and-code-analysis-findings),
+[Handling of Dependency and Code Analysis Findings](https://github.com/lufox-digital/.github/blob/main/SECURITY.md#handling-of-dependency-and-code-analysis-findings),
 which sets the thresholds, the deadlines and how exceptions are
 recorded. This file adds one rule on top: a release does not ship with
 an unresolved High or Critical finding (see
@@ -373,7 +373,7 @@ published. Do not install it, and report it through the channel above.
 
 ## Security Audit
 
-This extension has not yet undergone a formal security audit. If you are interested in sponsoring a security audit, please [open a discussion](https://github.com/netresearch/t3x-nr-vault/discussions) or reach out through the [GitHub project](https://github.com/netresearch/t3x-nr-vault).
+This extension has not yet undergone a formal security audit. If you are interested in sponsoring a security audit, please [open a discussion](https://github.com/lufox-digital/t3x-nr-vault/discussions) or reach out through the [GitHub project](https://github.com/lufox-digital/t3x-nr-vault).
 
 ## Acknowledgments
 
