@@ -1264,13 +1264,13 @@ function renderMarkdown(array $manifest): string
     $lines[] = '# Cosign keyless signature (bundle format)';
     $lines[] = 'cosign verify-blob --bundle <asset>.sigstore.json \\';
     $lines[] = '  --certificate-oidc-issuer https://token.actions.githubusercontent.com \\';
-    $lines[] = '  --certificate-identity-regexp \'^https://github.com/netresearch/\' <asset>';
+    $lines[] = '  --certificate-identity-regexp \'^https://github.com/lufox-digital/\' <asset>';
     $lines[] = '';
     $lines[] = '# Checksums';
     $lines[] = 'sha256sum -c checksums.txt';
     $lines[] = '';
     $lines[] = '# Build provenance';
-    $lines[] = 'gh attestation verify <asset> --repo netresearch/t3x-nr-vault';
+    $lines[] = 'gh attestation verify <asset> --repo lufox-digital/t3x-nr-vault';
     $lines[] = '```';
     $lines[] = '';
 
