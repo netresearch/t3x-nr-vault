@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/lufox-digital/t3x-nr-vault/actions/workflows/ci.yml/badge.svg)](https://github.com/lufox-digital/t3x-nr-vault/actions/workflows/ci.yml)
 [![codecov](https://codecov.io/gh/netresearch/t3x-nr-vault/graph/badge.svg)](https://codecov.io/gh/netresearch/t3x-nr-vault)
-[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/netresearch/t3x-nr-vault/badge)](https://securityscorecards.dev/viewer/?uri=github.com/netresearch/t3x-nr-vault)
+[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/lufox-digital/t3x-nr-vault/badge)](https://securityscorecards.dev/viewer/?uri=github.com/lufox-digital/t3x-nr-vault)
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/11695/badge)](https://www.bestpractices.dev/projects/11695)
 [![TYPO3](https://img.shields.io/badge/TYPO3-13.4%20|%2014.3-orange.svg)](https://typo3.org/)
 [![PHP](https://img.shields.io/badge/PHP-8.2+-blue.svg)](https://www.php.net/)
