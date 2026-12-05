@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
-<!-- SPDX-FileCopyrightText: Netresearch DTT GmbH -->
+<!-- SPDX-FileCopyrightText: Lufox Digital GmbH -->
 # Contributing to nr-vault
 
 Thank you for your interest in contributing to nr-vault! This document provides guidelines and information for contributors.
@@ -21,7 +21,7 @@ Please be respectful and constructive in all interactions. We welcome contributi
 
 1. Clone the repository:
    ```bash
-   git clone https://github.com/netresearch/t3x-nr-vault.git
+   git clone https://github.com/lufox-digital/t3x-nr-vault.git
    cd t3x-nr-vault
    ```
 
@@ -293,7 +293,7 @@ For feature requests, please describe:
 **DO NOT** create public issues for security vulnerabilities.
 
 Use GitHub's private security reporting feature:
-**[Report a vulnerability](https://github.com/netresearch/t3x-nr-vault/security/advisories/new)**
+**[Report a vulnerability](https://github.com/lufox-digital/t3x-nr-vault/security/advisories/new)**
 
 See [SECURITY.md](SECURITY.md) for details.
 
@@ -305,17 +305,17 @@ See [SECURITY.md](SECURITY.md) for details.
 
 ## Governance and policies
 
-This extension follows the organisation-wide Netresearch policies:
+This extension follows the organisation-wide Lufox policies:
 
-- [Governance](https://github.com/netresearch/.github/blob/main/GOVERNANCE.md): ownership, roles, how decisions are made and conflicts resolved.
-- [Roadmap](https://github.com/netresearch/.github/blob/main/ROADMAP.md): planned and excluded work for the next twelve months.
-- [Handling of dependency and code analysis findings](https://github.com/netresearch/.github/blob/main/SECURITY.md#handling-of-dependency-and-code-analysis-findings): which vulnerability, licence and static-analysis findings must be fixed, by when, and how exceptions are recorded. It applies here in addition to this repository's [SECURITY.md](SECURITY.md#emergency-releases), which adds that a release does not ship with an unresolved High or Critical finding.
-- [Secret management](https://github.com/netresearch/.github/blob/main/SECURITY.md#secret-management): where CI and release credentials are stored, who may use them, how committed secrets are detected, and when secrets are rotated.
-- [Access roster](https://github.com/netresearch/.github/blob/main/docs/access-roster.md): the people and teams with administrative or write access to this repository.
+- [Governance](https://github.com/lufox-digital/.github/blob/main/GOVERNANCE.md): ownership, roles, how decisions are made and conflicts resolved.
+- [Roadmap](https://github.com/lufox-digital/.github/blob/main/ROADMAP.md): planned and excluded work for the next twelve months.
+- [Handling of dependency and code analysis findings](https://github.com/lufox-digital/.github/blob/main/SECURITY.md#handling-of-dependency-and-code-analysis-findings): which vulnerability, licence and static-analysis findings must be fixed, by when, and how exceptions are recorded. It applies here in addition to this repository's [SECURITY.md](SECURITY.md#emergency-releases), which adds that a release does not ship with an unresolved High or Critical finding.
+- [Secret management](https://github.com/lufox-digital/.github/blob/main/SECURITY.md#secret-management): where CI and release credentials are stored, who may use them, how committed secrets are detected, and when secrets are rotated.
+- [Access roster](https://github.com/lufox-digital/.github/blob/main/docs/access-roster.md): the people and teams with administrative or write access to this repository.
 
 Checks that the workflows in `.github/workflows/` run on pull requests:
 
-- `.github/workflows/checks.yml`: Composer Audit (fails on any advisory for an installed package; `composer.json` lists no `config.audit.ignore` exceptions) and Opengrep SAST (fails a pull request as the [organisation rule](https://github.com/netresearch/.github/blob/main/SECURITY.md#static-analysis-sast) sets out; `.semgrepignore` lists the excluded paths), both through `typo3-ci-workflows`' `security.yml`; Dependency Review (fails on newly added dependencies with a vulnerability of severity high or higher); License Check (`license-check.yml`, fails when `composer licenses` reports a dependency licence of `SSPL`, `BSL` or `BUSL`, or an `SSPL-` or `BUSL-` identifier of any version; `BSL-1.0` passes); CodeQL with language auto-detection (JavaScript/TypeScript and the workflow files; CodeQL has no PHP analysis, PHPStan and Opengrep cover the PHP code); Betterleaks secret scanning with the root `.gitleaks.toml`, which the scanner loads from the checked-out repository when no configuration is passed; zizmor for the workflow files; the `Fuzz` suite of `Build/phpunit.xml`; `pr-quality` (on non-draft pull requests only: its Quality Gate job reports the size of the change and warns on large pull requests, its Auto-Approve job approves pull requests opened from this repository by authors GitHub associates with it as owner, member or collaborator); the aggregate gate `All security checks`, which fails when any of these jobs fails. The OpenSSF Scorecard job runs only on pushes to `main` and on the weekly schedule.
+- `.github/workflows/checks.yml`: Composer Audit (fails on any advisory for an installed package; `composer.json` lists no `config.audit.ignore` exceptions) and Opengrep SAST (fails a pull request as the [organisation rule](https://github.com/lufox-digital/.github/blob/main/SECURITY.md#static-analysis-sast) sets out; `.semgrepignore` lists the excluded paths), both through `typo3-ci-workflows`' `security.yml`; Dependency Review (fails on newly added dependencies with a vulnerability of severity high or higher); License Check (`license-check.yml`, fails when `composer licenses` reports a dependency licence of `SSPL`, `BSL` or `BUSL`, or an `SSPL-` or `BUSL-` identifier of any version; `BSL-1.0` passes); CodeQL with language auto-detection (JavaScript/TypeScript and the workflow files; CodeQL has no PHP analysis, PHPStan and Opengrep cover the PHP code); Betterleaks secret scanning with the root `.gitleaks.toml`, which the scanner loads from the checked-out repository when no configuration is passed; zizmor for the workflow files; the `Fuzz` suite of `Build/phpunit.xml`; `pr-quality` (on non-draft pull requests only: its Quality Gate job reports the size of the change and warns on large pull requests, its Auto-Approve job approves pull requests opened from this repository by authors GitHub associates with it as owner, member or collaborator); the aggregate gate `All security checks`, which fails when any of these jobs fails. The OpenSSF Scorecard job runs only on pushes to `main` and on the weekly schedule.
 - `.github/workflows/ci.yml`: PHP lint, code style (PHP-CS-Fixer), PHPStan (level 10, `phpstan.neon`, and, advisory by default, once more against the newest PHPUnit as `PHPStan (unpinned PHPUnit)`), Rector, the repository checks (`composer ci:test:repo`), unit tests and functional tests (SQLite) on PHP 8.2 to 8.6 with TYPO3 ^13.4 and ^14.3, and the documentation rendering of `Documentation/`, summarised by the aggregate gate `ci / All CI checks`. Fractor is not part of the CI run.
 - `.github/workflows/security-gates.yml`: the Infection mutation ratchet over `Classes/Crypto`, `Classes/Security`, `Classes/Audit` and `Classes/Http` (`infection-security.json5`); the mutation run starts when the pull request changes one of the paths the workflow's `detect` job lists, and the check reports on every pull request.
 - `.github/workflows/e2e.yml`: the Playwright suite in `Tests/E2E` against TYPO3 13.4 and 14.3 installations.
@@ -333,7 +333,7 @@ By contributing, you agree that your contributions will be licensed under the GP
 
 ## Questions?
 
-If you have questions about contributing, please [open a discussion](https://github.com/netresearch/t3x-nr-vault/discussions) on GitHub.
+If you have questions about contributing, please [open a discussion](https://github.com/lufox-digital/t3x-nr-vault/discussions) on GitHub.
 
 ---
 

@@ -1,5 +1,5 @@
 .. SPDX-License-Identifier: GPL-2.0-or-later
-.. SPDX-FileCopyrightText: Netresearch DTT GmbH
+.. SPDX-FileCopyrightText: Lufox Digital GmbH
 
 .. include:: /Includes.rst.txt
 
@@ -22,7 +22,7 @@ Secrets Vault
    en
 
 :Author:
-   Netresearch DTT GmbH
+   Lufox Digital GmbH
 
 :License:
    This document is published under the

@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
-<!-- SPDX-FileCopyrightText: Netresearch DTT GmbH -->
+<!-- SPDX-FileCopyrightText: Lufox Digital GmbH -->
 <!-- FOR AI AGENTS - Human readability is a side effect, not a goal -->
 <!-- Managed by agent: keep sections and order; edit content, not structure -->
 <!-- Last updated: 2026-08-19 | Last verified: 2026-08-19 -->
@@ -146,4 +146,4 @@ MUST read when working in these directories:
 4. Run `make phpstan` for type hints; check audit logs (`vault:audit`) for access issues
 
 ---
-*© Netresearch DTT GmbH — GPL-2.0-or-later*
+*© Lufox Digital GmbH — GPL-2.0-or-later*

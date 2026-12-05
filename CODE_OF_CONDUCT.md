@@ -45,8 +45,8 @@ Tensions can occur between community members even when they are trying their bes
 
 When an incident does occur, report it promptly through one of these channels:
 
-- **GitHub Issues**: [Open a Code of Conduct report](https://github.com/netresearch/t3x-nr-vault/issues/new?template=code-of-conduct-report.yml)
-- **Private reports**: Use [GitHub Security Advisories](https://github.com/netresearch/t3x-nr-vault/security/advisories/new) for sensitive matters requiring confidentiality
+- **GitHub Issues**: [Open a Code of Conduct report](https://github.com/lufox-digital/t3x-nr-vault/issues/new?template=code-of-conduct-report.yml)
+- **Private reports**: Use [GitHub Security Advisories](https://github.com/lufox-digital/t3x-nr-vault/security/advisories/new) for sensitive matters requiring confidentiality
 
 Community Moderators take reports of violations seriously and will make every effort to respond in a timely manner. They will investigate all reports of code of conduct violations, reviewing messages, logs, and recordings, or interviewing witnesses and other participants. Community Moderators will keep investigation and enforcement actions as transparent as possible while prioritizing safety and confidentiality.
 

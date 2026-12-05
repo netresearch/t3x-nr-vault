@@ -1,5 +1,5 @@
 .. SPDX-License-Identifier: GPL-2.0-or-later
-.. SPDX-FileCopyrightText: Netresearch DTT GmbH
+.. SPDX-FileCopyrightText: Lufox Digital GmbH
 
 .. include:: /Includes.rst.txt
 
@@ -777,6 +777,6 @@ If you discover a security vulnerability, please report it responsibly:
 **DO NOT** create a public GitHub issue.
 
 Use GitHub's private security reporting feature:
-`Report a vulnerability <https://github.com/netresearch/t3x-nr-vault/security/advisories/new>`__
+`Report a vulnerability <https://github.com/lufox-digital/t3x-nr-vault/security/advisories/new>`__
 
 See :file:`SECURITY.md` for the full security policy.

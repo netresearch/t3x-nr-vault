@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
-<!-- SPDX-FileCopyrightText: Netresearch DTT GmbH -->
+<!-- SPDX-FileCopyrightText: Lufox Digital GmbH -->
 # nr-vault UI/UX/DX Audit
 
 **Reviewer:** Frontend Architect agent
@@ -81,7 +81,7 @@ Most icon buttons in `Secrets/List.html` carry an explicit `aria-label` (`:125, 
 
 ## 3. UX of the secret reveal flow
 
-### R1. Reveal cache bypasses audit log — HIGH (security/UX boundary) — **fixed in [#151](https://github.com/netresearch/t3x-nr-vault/pull/151)**
+### R1. Reveal cache bypasses audit log — HIGH (security/UX boundary) — **fixed in [#151](https://github.com/lufox-digital/t3x-nr-vault/pull/151)**
 `SecretsList.js:12` initialises `this.revealedSecrets = new Map()` and `:187-190`:
 ```js
 if (this.revealedSecrets.has(identifier)) {

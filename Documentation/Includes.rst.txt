@@ -1,5 +1,5 @@
 .. SPDX-License-Identifier: GPL-2.0-or-later
-.. SPDX-FileCopyrightText: Netresearch DTT GmbH
+.. SPDX-FileCopyrightText: Lufox Digital GmbH
 
 .. This file contains global includes for all documentation files.
    Add common links and other reusable content here.
@@ -11,6 +11,6 @@
    to render as "main"). Write the value out in the page, or define the
    substitution in that page itself.
 
-.. _Netresearch: https://www.netresearch.de/
-.. _GitHub: https://github.com/netresearch/t3x-nr-vault
-.. _issues: https://github.com/netresearch/t3x-nr-vault/issues
+.. _Lufox: https://www.lufox.de/
+.. _GitHub: https://github.com/lufox-digital/t3x-nr-vault
+.. _issues: https://github.com/lufox-digital/t3x-nr-vault/issues
