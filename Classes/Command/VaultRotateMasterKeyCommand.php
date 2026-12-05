@@ -706,7 +706,7 @@ final class VaultRotateMasterKeyCommand extends Command
             }
 
             // The audit reason omits $e->getMessage() so libsodium/internal
-            // detail stays out of the audit log (CLAUDE.md security rule 1).
+            // detail stays out of the audit log (AGENTS.md security rule 1).
             return $this->failRotation(
                 $connection,
                 $io,
