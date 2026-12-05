@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-# SPDX-FileCopyrightText: Netresearch DTT GmbH
+# SPDX-FileCopyrightText: Lufox Digital GmbH
 vault.permissions.extension_default.field.reveal = 0
 vault.permissions.uid_condition.field.reveal = 0
 [backend.user.userId == 2]
