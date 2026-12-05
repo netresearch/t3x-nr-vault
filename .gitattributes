@@ -29,7 +29,6 @@
 /.semgrepignore        export-ignore
 /.sonarcloud.properties export-ignore
 /AGENTS.md             export-ignore
-/CLAUDE.md             export-ignore
 /GEMINI.md             export-ignore
 /captainhook.json      export-ignore
 /codecov.yml           export-ignore
