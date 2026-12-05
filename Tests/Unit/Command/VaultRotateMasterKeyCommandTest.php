@@ -1659,7 +1659,7 @@ final class VaultRotateMasterKeyCommandTest extends TestCase
 
     /**
      * Records the reason of each failed audit entry, so a test can check that
-     * no exception text reaches the audit log (CLAUDE.md security rule 1).
+     * no exception text reaches the audit log (AGENTS.md security rule 1).
      *
      * @param list<string> $reasons
      *
