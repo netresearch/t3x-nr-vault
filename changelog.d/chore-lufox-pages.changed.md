@@ -1,0 +1,1 @@
+- The DDEV landing page uses the Lufox design (palette, Manrope and IBM Plex Sans, Lufox logo, footer with Impressum and Datenschutz, light and dark scheme), and the audit-activity dashboard widget draws its bars in Lufox brand blue `#2563EB` instead of the Netresearch teal.

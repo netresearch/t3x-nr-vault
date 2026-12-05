@@ -31,7 +31,7 @@ final readonly class AuditActivityDataProvider implements ChartDataProviderInter
 
     private const SECONDS_PER_DAY = 86400;
 
-    private const BAR_COLOR = '#2F99A4';
+    private const BAR_COLOR = '#2563EB';
 
     public function __construct(
         private ConnectionPool $connectionPool,
