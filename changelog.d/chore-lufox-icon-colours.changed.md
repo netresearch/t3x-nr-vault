@@ -1,0 +1,1 @@
+- The backend icons use the Lufox blue `#2563EB` instead of the Netresearch teal `#2F99A4`. 6 of the 13 icons read the accent colour from `--lx-icon-accent` instead of `--nr-icon-accent`; the other icons have fixed blue fills.
